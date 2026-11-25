@@ -135,3 +135,6 @@ Agente de IA que responde a técnicos (y luego por WhatsApp): lee el estado de l
 - Paso 2 (A9K): `login_a9k` entra SIEMPRE con `SSH_A9K` (OPENSSL_ENABLE_SHA1_SIGNATURES=1 + KexAlgorithms/HostKey/
   Pubkey/Ciphers viejos) a A9KTRIARA2 con el usuario y la clave de Ajustes (`comando_a9k`). «Unable to negotiate» / «no
   matching» fallan rápido; la lectura del BGP tiene límite (90 s). Prueba: test_paso2_a9k.
+- Rol de administrador: activarlo con el PIN prende el reparto de verdad (`admin_repartir` True, `admin_simular` False);
+  quitarlo lo apaga. Las casillas de Admin siguen a los ajustes (`_sincronizar_casillas`). La Cola avisa en rojo si soy
+  admin y el reparto está apagado o en simulación (`panel_centro.aviso_reparto`). Prueba: test_admin_reparto.

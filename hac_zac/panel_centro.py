@@ -120,6 +120,18 @@ class _Servicios(tk.Frame):
         return True
 
 
+def aviso_reparto(aj):
+    """Soy administrador pero el reparto esta apagado o en simulacion: nadie recibe solicitudes."""
+    aj = aj or {}
+    if not aj.get("rol_admin"):
+        return ""
+    if not aj.get("admin_repartir"):
+        return "⚠ REPARTO APAGADO: nadie recibe. Vaya a Admin y marque «Repartir automáticamente»."
+    if aj.get("admin_simular", True):
+        return "⚠ REPARTO EN SIMULACIÓN: no asigna de verdad. Desmarque «Simulación» en Admin."
+    return ""
+
+
 AVISO_DETENER = ("¿Seguro que quiere detener %s?\n\n"
                  "Si lo detiene:\n"
                  "  •  NO le llegan solicitudes nuevas de SharePoint.\n"
@@ -425,7 +437,11 @@ class PanelCola(tk.Frame):
         c = cola.conteo()
         n = (c or {}).get("libres", 0)
         color = P.C["mut"] if not c else (P.C["err"] if n >= 5 else (P.C["warn"] if n else P.C["ok"]))
-        self.lbl_conteo.config(text="📋 " + cola.texto_conteo(c), fg=color)
+        texto = "📋 " + cola.texto_conteo(c)
+        aviso = aviso_reparto(self.sv.ajustes)
+        if aviso:
+            texto, color = texto + "\n" + aviso, P.C["err"]
+        self.lbl_conteo.config(text=texto, fg=color)
 
     def _flujo(self):
         """Un solo boton: abre/cierra el lector de SharePoint y el de correo a la vez. Detener pregunta antes."""
@@ -694,10 +710,19 @@ class PanelAdmin(tk.Frame):
         guardar_ajustes(self.sv.ajustes)
         self.refrescar()
 
+    def _sincronizar_casillas(self):
+        """Las casillas siguen a los ajustes (p. ej. al activar el rol con el PIN se prende el reparto)."""
+        for var, clave, defecto in ((self.repartir, "admin_repartir", False), (self.simular, "admin_simular", True),
+                                    (self.respaldo, "admin_respaldo", True)):
+            v = bool(self.sv.ajustes.get(clave, defecto))
+            if bool(var.get()) != v:
+                var.set(v)
+
     def refrescar(self):
         from . import presencia
         if not self.winfo_exists():
             return
+        self._sincronizar_casillas()
         if self._tarea:
             try:
                 self.after_cancel(self._tarea)

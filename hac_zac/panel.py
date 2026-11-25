@@ -1614,7 +1614,10 @@ class PanelAjustes(tk.Frame):
             messagebox.showerror("PIN", "PIN incorrecto.", parent=self)
             return
         aj["rol_admin"] = not aj.get("rol_admin")
-        if not aj["rol_admin"]:
+        if aj["rol_admin"]:
+            aj["admin_repartir"] = True             # con rol, reparte de una (antes quedaba apagado al reactivarlo)
+            aj["admin_simular"] = False
+        else:
             aj["admin_repartir"] = False            # sin rol, deja de repartir
         aj.pop("admin_pin", None)                   # el PIN ya no se crea por PC
         guardar_ajustes(aj)
