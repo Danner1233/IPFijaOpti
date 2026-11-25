@@ -132,3 +132,6 @@ Agente de IA que responde a técnicos (y luego por WhatsApp): lee el estado de l
   `reportes/SOLICITUDES/<11 Noviembre 2026>/<20>/<solicitud>_<RR> - <Resultado> - <PEM>.txt` (`carpeta_dia`); el mes
   nuevo se crea solo. `reportes.ordenar_existentes` copia las que ya había. `leer` ignora esa carpeta.
 - Fin de turno: corte `turnos.CORTE_MIN` = 1 min (deja de recibir 1 min antes de salir).
+- Paso 2 (A9K): `login_a9k` entra SIEMPRE con `SSH_A9K` (OPENSSL_ENABLE_SHA1_SIGNATURES=1 + KexAlgorithms/HostKey/
+  Pubkey/Ciphers viejos) a A9KTRIARA2 con el usuario y la clave de Ajustes (`comando_a9k`). «Unable to negotiate» / «no
+  matching» fallan rápido; la lectura del BGP tiene límite (90 s). Prueba: test_paso2_a9k.

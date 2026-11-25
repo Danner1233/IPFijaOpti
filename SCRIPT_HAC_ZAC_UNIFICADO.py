@@ -310,7 +310,7 @@ RES = {}    # datos para la plantilla de resultados
 CAPA3_INICIAL = "A9KTRIARA2"
 
 
-def ssh_login(destino, prompts_ok, timeout=30):
+def ssh_login(destino, prompts_ok, timeout=30, comando=None):
     """
     Hace SSH a 'destino' y maneja de forma robusta todo lo que puede
     aparecer antes del prompt final:
@@ -338,6 +338,8 @@ def ssh_login(destino, prompts_ok, timeout=30):
         "No route to host",
         "Could not resolve",
         "Host key verification failed",
+        "Unable to negotiate",          # el equipo no acepta los algoritmos ofrecidos
+        "no matching",
     ]
 
     cargar_credenciales()
@@ -346,7 +348,7 @@ def ssh_login(destino, prompts_ok, timeout=30):
                         "Ajustes > SecureCRT (se guardan cifrados en su PC).")
 
     crt.Sleep(800)
-    crt.Screen.Send("ssh {}@{}\r".format(USUARIO, destino))
+    crt.Screen.Send((comando or "ssh {}@{}".format(USUARIO, destino)) + "\r")
 
     esperados = ["(yes/no", "assword:"] + errores + list(prompts_ok)
     n_fijos = 2 + len(errores)
@@ -432,10 +434,23 @@ def enviar_y_leer(comando, prompt):
     return crt.Screen.ReadString(prompt)
 
 
+# El A9K solo acepta algoritmos viejos (SHA1 / ssh-rsa / CBC): este es el comando POR DEFECTO del paso 2.
+# Usuario y clave: los de Ajustes (los mismos de los equipos).
+SSH_A9K = ("OPENSSL_ENABLE_SHA1_SIGNATURES=1 ssh "
+           "-o KexAlgorithms=+diffie-hellman-group1-sha1,diffie-hellman-group14-sha1 "
+           "-o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedAlgorithms=+ssh-rsa "
+           "-o Ciphers=+aes128-cbc,3des-cbc {usuario}@{destino}")
+
+
+def comando_a9k(usuario, destino=None):
+    return SSH_A9K.format(usuario=usuario, destino=destino or CAPA3_INICIAL)
+
+
 def login_a9k():
-    """Ingresa al A9KTRIARA2 desde el bastion/jump host."""
+    """Ingresa al A9KTRIARA2 desde el bastion/jump host (con los algoritmos viejos que exige)."""
     # Prompt IOS XR: RP/0/RSP0/CPU0:A9KTRIARA2#
-    ssh_login(CAPA3_INICIAL, ["#"])
+    cargar_credenciales()
+    ssh_login(CAPA3_INICIAL, ["#"], comando=comando_a9k(USUARIO))
     crt.Sleep(500)
     return "#"
 
@@ -1719,7 +1734,7 @@ def main_proceso():
     # Por eso NO usamos "#" como delimitador.
     #
     # Esperamos primero el eco completo del comando.
-    crt.Screen.ReadString(cmd_bgp)
+    crt.Screen.ReadString(cmd_bgp, 30)
 
     crt.Sleep(2500)
 
@@ -1734,7 +1749,7 @@ def main_proceso():
     ).format(CAPA3_INICIAL)
 
     salida_bgp = crt.Screen.ReadString(
-        prompt_a9k_completo
+        prompt_a9k_completo, 90           # con limite: si no llega el prompt, falla con el error en vez de quedarse
     )
 
     ip_capa3 = obtener_capa3_desde_bgp(
