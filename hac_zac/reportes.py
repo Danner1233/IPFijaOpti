@@ -233,7 +233,8 @@ def registrar_solicitud(carpeta_equipo, nombre, rec, sol_cola=None, ahora=None):
     firma = "|".join(str(rec.get(k) or "") for k in ("resultado", "causa", "observacion"))
     if rec.get("reporte_firma") == firma:
         return None
-    registro = "Corrección" if rec.get("reporte_firma") else "Cierre"
+    soporte = rec.get("soporte_activo") or ""
+    registro = "Soporte" if soporte else ("Corrección" if rec.get("reporte_firma") else "Cierre")
     m = tiempos.medir(rec, sol_cola, ahora)
     cierre = m["fin"] or ahora
     ini = m["inicio"]
@@ -242,8 +243,10 @@ def registrar_solicitud(carpeta_equipo, nombre, rec, sol_cola=None, ahora=None):
         nombre, fecha(cierre), rec.get("id") or rec.get("key") or "", rec.get("rr", ""), m["red"], origen,
         hora(ini) if ini else "", hora(cierre), minutos(ini, cierre) if ini else "", m["limite"],
         "Sí" if m["excedido"] else "No", rec.get("resultado", ""), rec.get("causa", ""),
-        " ".join(str(rec.get("observacion") or "").split()), justificacion(rec.get("demora")), registro])
+        " ".join((("Soporte: %s · " % soporte) if soporte else "") .split() +
+                 str(rec.get("observacion") or "").split()), justificacion(rec.get("demora")), registro])
     rec["reporte_firma"] = firma
+    rec.pop("soporte_activo", None)
     return registro
 
 
@@ -283,6 +286,18 @@ def _guardar_en_dia(carpeta_equipo, nombre, rec, est, texto, cuando):
     with open(destino, "w", encoding="utf-8-sig", newline="\r\n") as f:
         f.write(texto.replace("\r\n", "\n"))
     return destino
+
+
+def _quitar_del_dia(carpeta_equipo, nombre, rec, cuando):
+    base = os.path.splitext(_nombre_archivo(rec))[0]
+    dia = carpeta_dia(carpeta_equipo, cuando)
+    pem = carpeta_pem(nombre)
+    try:
+        for f in os.listdir(dia):
+            if f.startswith(base + " - ") and f.endswith(" - %s.txt" % pem):
+                os.remove(os.path.join(dia, f))
+    except OSError:
+        pass
 
 
 def ordenar_existentes(carpeta_equipo):
@@ -333,9 +348,14 @@ def guardar_plantilla(carpeta_equipo, nombre, rec, ahora=None):
     from . import estados
     est = estados.normalizar((rec or {}).get("resultado") or "")
     texto = str((rec or {}).get("preview") or "")
-    if not (carpeta_equipo and nombre and est in CARPETA_RESULTADO and texto.strip()):
+    if not (carpeta_equipo and nombre):
         return None
-    cuando = _dt(rec.get("documentada_en") or rec.get("cerrada_en") or "") or ahora or datetime.now()
+    cuando = _dt((rec or {}).get("documentada_en") or (rec or {}).get("cerrada_en") or "") or ahora or datetime.now()
+    if est != estados.EXITOSA:                    # solo se guardan las EXITOSAS (si antes lo fue, se quita)
+        _quitar_del_dia(carpeta_equipo, nombre, rec or {}, cuando)
+        return None
+    if not texto.strip():
+        return None
     try:
         ordenar_existentes(carpeta_equipo)        # lo de la version anterior (carpetas por PEM) pasa a SOLICITUDES
     except OSError:

@@ -65,14 +65,48 @@ def liberadores(item):
 # ---------------------------------------------------------------------------------------------- ritmo
 # Cuantas libres hay decide cuanto descansa el PEM que ACABA de cerrar una antes de recibir la siguiente:
 # pocas libres -> descansa; muchas -> se reparte sin pausa. [(maximo de libres, segundos de descanso)]
-RITMO = ((3, 90), (4, 45))         # 1-3 libres: 1 min 30 s · 4 libres: 45 s · 5 o mas: sin descanso (de una)
+# Por defecto: 1-3 libres: 1 min 30 s · 4 libres: 45 s · 5 o mas: sin descanso (de una). El admin lo cambia en Admin
+# (queda en <carpeta_equipo>/reparto_ajustes.json, asi todos los admin reparten igual).
+RITMO = {"pocas": 90, "cuatro": 45, "muchas": 0}
+RITMO_ARCHIVO = "reparto_ajustes.json"
+RITMO_MAX_S = 1800
 
 
-def descanso_s(libres):
-    for tope, segundos in RITMO:
-        if libres <= tope:
-            return segundos
-    return 0
+def descanso_s(libres, ritmo=None):
+    r = dict(RITMO, **(ritmo or {}))
+    if libres <= 3:
+        return r["pocas"]
+    if libres == 4:
+        return r["cuatro"]
+    return r["muchas"]
+
+
+def ritmo(carpeta_equipo):
+    """El descanso que configuro el admin (o el de siempre)."""
+    out = dict(RITMO)
+    if not carpeta_equipo:
+        return out
+    try:
+        with open(os.path.join(carpeta_equipo, RITMO_ARCHIVO), encoding="utf-8") as f:
+            d = json.load(f).get("descanso") or {}
+        for k in RITMO:
+            if k in d:
+                out[k] = max(0, min(RITMO_MAX_S, int(d[k])))
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+    return out
+
+
+def guardar_ritmo(carpeta_equipo, pocas, cuatro, muchas, quien=""):
+    vals = {}
+    for k, v in (("pocas", pocas), ("cuatro", cuatro), ("muchas", muchas)):
+        v = int(v)
+        if not 0 <= v <= RITMO_MAX_S:
+            raise ValueError("El descanso va de 0 a %d segundos." % RITMO_MAX_S)
+        vals[k] = v
+    _escribir_json(os.path.join(carpeta_equipo, RITMO_ARCHIVO),
+                   {"descanso": vals, "por": quien, "actualizado": datetime.now().isoformat(timespec="seconds")})
+    return vals
 
 
 def ultimo_cierre(items, nombre):
@@ -91,10 +125,10 @@ def ultimo_cierre(items, nombre):
     return mejor
 
 
-def en_descanso(items, roster, ahora=None):
+def en_descanso(items, roster, ahora=None, ritmo=None):
     """{nombre: segundos que le faltan} de los PEM que acaban de cerrar y aun descansan (segun cuantas libres hay)."""
     ahora = ahora or datetime.now()
-    seg = descanso_s(sum(1 for it in items if cola.es_libre(it)))
+    seg = descanso_s(sum(1 for it in items if cola.es_libre(it)), ritmo)
     out = {}
     if not seg:
         return out
@@ -116,9 +150,9 @@ def elegibles(roster, presencia_por_nombre, ocup, ahora=None, extra=()):
     return sorted(cand, key=lambda p: p.get("ultimo") or "")
 
 
-def plan(items, roster, presencia_por_nombre, ahora=None, extra=()):
+def plan(items, roster, presencia_por_nombre, ahora=None, extra=(), ritmo=None):
     """[(item, nombre)] a asignar ahora."""
-    ocup = ocupados(items, roster, ahora) | set(en_descanso(items, roster, ahora))   # ritmo: descansan un poco
+    ocup = ocupados(items, roster, ahora) | set(en_descanso(items, roster, ahora, ritmo))   # ritmo: descansan
     cand = elegibles(roster, presencia_por_nombre, ocup, ahora, extra)
     libres = sorted((it for it in items if cola.es_libre(it)), key=lambda i: str(i.get("Created") or ""))
     out = []

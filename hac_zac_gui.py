@@ -181,6 +181,9 @@ class App(tk.Tk):
         self.v_cola = panel_centro.PanelCola(self.cont, self.sv, self._procesar_caso,
                                              desde_script=not centro and not demo)
         self.v_cola.ocupado = lambda: self.corriendo
+        if not demo:
+            self.v_cola.al_asignar = self._alerta_asignada      # aviso cuando me asignan una cuenta
+        self.v_hist.al_soporte = self._retomar_soporte
         self.v_admin = panel_centro.PanelAdmin(self.cont, self.sv)
         self.v_reportes = panel_centro.PanelReportes(self.cont, self.sv)
         self.v_equipo = panel_centro.PanelEquipo(self.cont, self.sv)
@@ -308,6 +311,66 @@ class App(tk.Tk):
             "Fin de turno", "Su turno termina a las %s y sigue con la solicitud %s.\n\nTermínela con calma: no se "
             "la quitan. Su turno se cierra cuando la termine y ya no recibe solicitudes nuevas." % (fin, caso),
             parent=self))
+
+    def _alerta_asignada(self, nuevas):
+        """Me asignaron una cuenta: suena, la ventana sale al frente y un aviso dice cual."""
+        s = nuevas[0]
+        d = s.get("datos") or {}
+        try:
+            import winsound
+            for _ in range(2):
+                winsound.MessageBeep(winsound.MB_ICONEXCLAMATION)
+        except Exception:
+            self.bell()
+        try:
+            self.deiconify()
+            self.lift()
+            self.attributes("-topmost", True)
+            self.after(2000, lambda: self.attributes("-topmost", bool(self.corriendo)))
+        except Exception:
+            pass
+        viejo = getattr(self, "_toast", None)
+        if viejo is not None and viejo.winfo_exists():
+            viejo.destroy()
+        t = tk.Toplevel(self)
+        self._toast = t
+        t.title("Nueva solicitud")
+        t.configure(bg=C["card"])
+        t.transient(self)
+        t.attributes("-topmost", True)
+        caja = tk.Frame(t, bg=C["card"])
+        caja.pack(fill="both", expand=True, padx=ad.px(18), pady=ad.px(14))
+        tk.Label(caja, text="📥  Le asignaron una solicitud" + (" (+%d más)" % (len(nuevas) - 1) if len(nuevas) > 1
+                                                             else ""), bg=C["card"], fg=C["acc"],
+                 font=(FONT, 12, "bold"), anchor="w").pack(fill="x")
+        tk.Label(caja, text="Solicitud %s · RR %s\n%s" % (s.get("id"), d.get("rr", "—"), d.get("cliente", "")),
+                 bg=C["card"], fg=C["txt"], font=(FONT, 10), justify="left", anchor="w").pack(fill="x", pady=(6, 10))
+        b = ad.Flujo(caja, C["card"])
+        b.pack(fill="x")
+
+        def ver():
+            t.destroy()
+            self._tab("Cola")
+        self._boton(b, "Ver en la Cola", ver, ancho=14).pack(side="left")
+        self._boton(b, "Cerrar", t.destroy, primario=False, ancho=8).pack(side="left", padx=8)
+        t.update_idletasks()
+        x = self.winfo_rootx() + max(0, self.winfo_width() - t.winfo_reqwidth() - 30)
+        t.geometry("+%d+%d" % (x, self.winfo_rooty() + 60))
+
+    def _retomar_soporte(self, rec):
+        """Retomada como soporte desde el Historial: la solicitud vuelve a Operacion para trabajarla otra vez."""
+        if self.corriendo:
+            messagebox.showinfo("Soporte", "Hay un proceso corriendo: espere a que termine.", parent=self)
+            return
+        txt = rec.get("txt_sol") or ""
+        if not txt:
+            self._abrir_solicitud(rec)
+            return
+        self._nueva_solicitud(preguntar=False)
+        self.t_sol.insert("1.0", txt)
+        self._pegada()
+        self._mostrar(self.v_form)
+        self.lbl_err.config(text="Retomada como soporte: revise los datos y pulse «Iniciar proceso».")
 
     def _alternar_extra(self):
         """Horas extra voluntarias: empezar (motivo + tiempo; mientras duren puede recibir) o terminarlas."""
@@ -902,6 +965,11 @@ class App(tk.Tk):
             return
         if not megas.isdigit():
             self.lbl_err.config(text="Las megas deben ser un numero entero. Ej: 950")
+            return
+        p = cola.pendiente_de_documentar(excepto=sol["solicitud_id"])
+        if p:                                               # documentar es obligatorio antes de la siguiente
+            self.lbl_err.config(text="Primero documente la solicitud %s." % p["id"])
+            messagebox.showwarning("Documentar es obligatorio", panel_centro.texto_documentar(p["id"]), parent=self)
             return
         self.lbl_err.config(text="")
         if not self._plantilla_guardada_o_preguntar():

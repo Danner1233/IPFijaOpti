@@ -90,7 +90,7 @@ def _leer(ruta):
 # El PEM se pone EN PAUSA (almuerzo, reunion...) con razon opcional y un tiempo: no se le reparte ni se autoasigna.
 # Al cumplirse el tiempo vuelve solo a recibir. Se guarda en los datos locales (pausa.json) y se publica al equipo.
 MOTIVOS_PAUSA = ("Almuerzo", "Pausa activa", "Reunión", "Capacitación", "Baño")
-MINUTOS_PAUSA = (15, 30, 60)
+MINUTOS_PAUSA = (15, 60)
 
 
 def pausa_vigente(pausa, ahora=None):

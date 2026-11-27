@@ -120,6 +120,12 @@ class _Servicios(tk.Frame):
         return True
 
 
+def texto_documentar(sid):
+    return ("Primero documente la solicitud %s: terminó y está «por documentar».\n\n"
+            "Ábrala en el Historial y pulse Documentar (o ciérrela como No exitosa / Escalamiento). "
+            "Después puede procesar la siguiente." % sid)
+
+
 def aviso_reparto(aj):
     """Soy administrador pero el reparto esta apagado o en simulacion: nadie recibe solicitudes."""
     aj = aj or {}
@@ -425,11 +431,25 @@ class PanelCola(tk.Frame):
         self.lbl.config(text="%d abierta(s)" % len(abiertas) + (
             "  ·  ⚠ %s: %s" % (tiempos.ALERTA, ", ".join(excedidas)) if excedidas else ""),
             fg=P.C["err"] if excedidas else P.C["mut"])
+        self._avisar_nuevas()
         self._auto_procesar()
         self._pintar_chat()
         self._pintar_flujo()
         self._pintar_conteo()
         self._tarea = self.after(3000, self.refrescar)
+
+    def _avisar_nuevas(self):
+        """Alerta de asignado: las que me llegaron desde la ultima vuelta (no las que ya estaban al abrir)."""
+        nombre = cola._plano(self.sv.ajustes.get("pem_nombre") or "")
+        mias = {s["id"]: s for s in cola.solicitudes() if s["estado"] == "asignada" and nombre and
+                cola._plano(s.get("asignado")) == nombre}
+        vistas = getattr(self, "_vistas", None)
+        self._vistas = set(mias) | (vistas or set())
+        if vistas is None:
+            return
+        nuevas = [mias[i] for i in mias if i not in vistas]
+        if nuevas and callable(getattr(self, "al_asignar", None)):
+            self.al_asignar(nuevas)
 
     def _pintar_conteo(self):
         if not hasattr(self, "lbl_conteo"):
@@ -529,6 +549,8 @@ class PanelCola(tk.Frame):
         todas = cola.solicitudes()
         if any(x["estado"] == "en_proceso" for x in todas):
             return
+        if cola.pendiente_de_documentar():                     # documentar es obligatorio antes de la siguiente
+            return
         sig = next((x for x in todas if x["estado"] == "asignada" and x.get("plantilla")), None)
         if sig:
             self.procesar(sig)
@@ -548,6 +570,10 @@ class PanelCola(tk.Frame):
         if not s.get("plantilla"):
             messagebox.showinfo("Procesar", "Esta solicitud todavía no tiene la plantilla del correo.\n"
                                 "Verifique que el Lector de correo esté iniciado.")
+            return
+        p = cola.pendiente_de_documentar(excepto=s["id"])
+        if p:
+            messagebox.showwarning("Documentar es obligatorio", texto_documentar(p["id"]), parent=self)
             return
         self.procesar(s)
 
@@ -692,12 +718,43 @@ class PanelAdmin(tk.Frame):
                        % reparto_equipo.RESPALDO_MIN, variable=self.respaldo, command=self._guardar,
                        bg=P.C["card"], fg=P.C["mut"], activebackground=P.C["card"], selectcolor=P.C["bg"],
                        font=(P.FONT, 10), bd=0, highlightthickness=0).pack(side="left")
+        # Descanso tras cerrar, segun cuantas haya en cola (lo comparte todo el equipo)
+        fila_r = P.ad.Flujo(card, P.C["card"], hueco=8)
+        fila_r.pack(fill="x", padx=18, pady=(0, 12))
+        tk.Label(fila_r, text="Descanso tras cerrar (segundos):", bg=P.C["card"], fg=P.C["txt"],
+                 font=(P.FONT, 10, "bold")).pack(side="left")
+        self.e_ritmo = {}
+        r = reparto_equipo.ritmo(self._carpeta())
+        for clave, txt in (("pocas", "con 1 a 3 en cola"), ("cuatro", "con 4"), ("muchas", "con 5 o más")):
+            tk.Label(fila_r, text=txt, bg=P.C["card"], fg=P.C["mut"], font=(P.FONT, 10)).pack(side="left")
+            e = P._entry(fila_r, width=5)
+            e.insert(0, str(r[clave]))
+            e.pack(side="left", ipady=3)
+            self.e_ritmo[clave] = e
+        P.BOTON(fila_r, "Guardar descanso", self._guardar_ritmo, False, 16).pack(side="left")
         self.lbl = tk.Label(self, text="", bg=P.C["bg"], fg=P.C["mut"], font=(P.FONT, 9), anchor="w", justify="left")
         self.lbl.pack(fill="x", pady=(6, 0))
         P.ad.envolver(self.lbl)
         self._tarea = None
         self._casos = {}
         self.refrescar()
+
+    def _guardar_ritmo(self):
+        c = self._carpeta()
+        if not c:
+            messagebox.showinfo("Descanso", "Configure la carpeta del equipo en Ajustes.", parent=self)
+            return
+        try:
+            v = reparto_equipo.guardar_ritmo(c, *(self.e_ritmo[k].get().strip() or "0"
+                                                   for k in ("pocas", "cuatro", "muchas")),
+                                             quien=(self.sv.ajustes.get("pem_nombre") or ""))
+        except ValueError as ex:
+            messagebox.showerror("Descanso", "Escriba solo números de 0 a %d.\n\n%s" % (
+                reparto_equipo.RITMO_MAX_S, ex), parent=self)
+            return
+        messagebox.showinfo("Descanso", "Guardado. Desde la próxima vuelta del reparto:\n\n"
+                            "con 1 a 3 en cola: %d s · con 4: %d s · con 5 o más: %d s" % (
+                                v["pocas"], v["cuatro"], v["muchas"]), parent=self)
 
     def _carpeta(self):
         return (self.sv.ajustes.get("carpeta_equipo") or "").strip()

@@ -82,12 +82,11 @@ class PruebasCarpetasPorResultado(unittest.TestCase):
         self.assertEqual(os.listdir(os.path.join(self.c, "reportes")), ["SOLICITUDES"],
                          "ya no se crean carpetas por PEM con Exitosas / No exitosas / Escalamiento")
 
-    def test_no_exitosa_y_escalamiento(self):
+    def test_no_exitosa_y_escalamiento_no_se_guardan(self):
         for est in ("No exitosa", "Escalamiento"):
             rec = dict(self.rec, id="1" + est[0], resultado=est, documentada_en="", cerrada_en="2026-11-20T11:00:00")
-            r = reportes.guardar_plantilla(self.c, "Danner Arias", rec)
-            self.assertEqual(os.path.dirname(r), self.dia())
-            self.assertIn(" - %s - " % est, r)
+            self.assertIsNone(reportes.guardar_plantilla(self.c, "Danner Arias", rec))
+        self.assertFalse(os.path.exists(self.dia()) and os.listdir(self.dia()))
 
     def test_mueve_las_carpetas_por_pem_de_antes(self):
         viejo = os.path.join(self.c, "reportes", "Danner Arias", "Exitosas", "2026-11")
@@ -123,7 +122,7 @@ class PruebasCarpetasPorResultado(unittest.TestCase):
     def test_cambio_de_resultado_en_el_dia(self):
         reportes.guardar_plantilla(self.c, "Danner Arias", self.rec)
         reportes.guardar_plantilla(self.c, "Danner Arias", dict(self.rec, resultado="Escalamiento"))
-        self.assertEqual(os.listdir(self.dia()), ["65164_2637758 - Escalamiento - Danner Arias.txt"])
+        self.assertEqual(os.listdir(self.dia()), [], "si deja de ser exitosa, se quita de SOLICITUDES")
 
     def test_varios_pem_el_mismo_dia(self):
         reportes.guardar_plantilla(self.c, "Danner Arias", self.rec)

@@ -252,6 +252,12 @@ def pedir_liberar(id_, nombre):
     _escribir("cola.json", c)
 
 
+def pendiente_de_documentar(excepto=None):
+    """La solicitud que quedo «por documentar» (termino bien y falta Forms), si hay. No deja procesar otra."""
+    return next((s for s in solicitudes() if s["estado"] == "por_documentar" and s["id"] != str(excepto or "")),
+                None)
+
+
 def liberar_pendientes():
     return {i: v for i, v in _leer(LIBERAR, {}).items() if not v.get("ok") and v.get("intentos", 0) < MAX_INTENTOS_SP}
 

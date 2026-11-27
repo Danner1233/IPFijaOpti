@@ -123,7 +123,7 @@ class PruebasTurnoDelDia(unittest.TestCase):
 
 class PruebasPausas(unittest.TestCase):
     def test_sin_hora_y_media(self):
-        self.assertEqual(presencia.MINUTOS_PAUSA, (15, 30, 60))
+        self.assertEqual(presencia.MINUTOS_PAUSA, (15, 60))
 
 
 class PruebasReportesPorPEM(unittest.TestCase):

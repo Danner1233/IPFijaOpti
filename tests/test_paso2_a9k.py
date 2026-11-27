@@ -19,7 +19,7 @@ class PruebasA9K(unittest.TestCase):
 
     def test_login_a9k_lo_usa_con_el_usuario_de_ajustes(self):
         i = SRC.index("def login_a9k():")
-        self.assertIn("ssh_login(CAPA3_INICIAL, [\"#\"], comando=comando_a9k(USUARIO))", SRC[i:i + 400])
+        self.assertIn("ssh_login(CAPA3_INICIAL, [\"#\"], comando=comando_a9k(USUARIO))", SRC[i:i + 700])
 
     def test_sin_usuario_fijo_en_el_codigo(self):
         for u in ("46356324", "46347705"):

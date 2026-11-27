@@ -273,6 +273,51 @@ class Servicio:
         self._reportar(rec)
         return self.store.cargar(key)
 
+    SOPORTE_MAX_H = 24
+
+    def puede_retomar(self, rec: dict, ahora=None):
+        """(True, '') o (False, motivo). No aplica si pasaron mas de 24 h desde que se cerro (o se creo)."""
+        ahora = ahora or datetime.now()
+        base = rec.get("documentada_en") or rec.get("cerrada_en") or rec.get("creada") or ""
+        try:
+            t = datetime.fromisoformat(base)
+        except (TypeError, ValueError):
+            return True, ""
+        horas = (ahora - t).total_seconds() / 3600.0
+        if horas > self.SOPORTE_MAX_H:
+            return False, ("Ya no se puede retomar como soporte: pasaron %d h (más de %d h) desde %s.\n\n"
+                           "Debe llegar como una solicitud nueva." % (int(horas), self.SOPORTE_MAX_H,
+                                                                       base[:16].replace("T", " ")))
+        return True, ""
+
+    def retomar_soporte(self, key: str, justificacion: str, ahora=None):
+        """Reabre la solicitud como SOPORTE: guarda la justificacion y el cierre anterior, y la deja para trabajarla
+        y documentarla otra vez. Queda en el reporte del equipo."""
+        from . import cola, reportes
+        ahora = ahora or datetime.now()
+        rec = self.store.cargar(key)
+        if not rec:
+            return None
+        nombre = (self.ajustes.get("pem_nombre") or "").strip() or cola.nombre_configurado()
+        rec.setdefault("soportes", []).append({
+            "fecha": ahora.isoformat(timespec="seconds"), "pem": nombre, "justificacion": justificacion,
+            "resultado_anterior": rec.get("resultado") or "",
+            "cierre_anterior": rec.get("documentada_en") or rec.get("cerrada_en") or ""})
+        rec["soporte_activo"] = justificacion
+        for k in ("documentada_en", "cerrada_en", "reporte_firma"):
+            rec.pop(k, None)
+        rec["estado"] = estado_texto(rec)
+        self.store.guardar(rec)
+        try:
+            reportes.agregar((self.ajustes.get("carpeta_equipo") or "").strip(), "solicitudes", nombre, ahora, [
+                nombre, reportes.fecha(ahora), rec.get("id") or key, rec.get("rr", ""), rec.get("red", ""), "Soporte",
+                reportes.hora(ahora), "", "", "", "", rec.get("resultado", ""), rec.get("causa", ""), justificacion, "",
+                "Retomada como soporte"])
+        except Exception:
+            from . import log
+            log.obtener("servicio").exception("no se pudo dejar el soporte en el reporte")
+        return self.store.cargar(key)
+
     def _reportar(self, rec: dict) -> None:
         """Cierre de la solicitud en el reporte del equipo (OneDrive): tiempos, resultado, causa y demora."""
         from . import cola, reportes

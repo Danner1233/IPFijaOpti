@@ -257,6 +257,28 @@ class Ui(object):
                 raise Cancelado()
             crt.Sleep(300)
 
+    def preguntar_texto(self, mensaje, error=None):
+        """Pide un dato en la interfaz (p. ej. la IP del Capa 3 a mano). None si cancela."""
+        self.n_pregunta += 1
+        self.fase = "pregunta"
+        self.pregunta = {"id": self.n_pregunta, "mensaje": mensaje, "error": error}
+        ruta = self._ruta("respuesta.json")
+        if os.path.exists(ruta):
+            os.remove(ruta)
+        self._escribir()
+        while True:
+            self.chequear()
+            datos = _leer_json(ruta) if os.path.exists(ruta) else None
+            if datos and datos.get("id") == self.n_pregunta:
+                os.remove(ruta)
+                self.pregunta = None
+                self.fase = "corriendo"
+                self._escribir()
+                return (datos.get("ip") or "").strip() or None
+            if not self.gui_viva():
+                raise Cancelado()
+            crt.Sleep(300)
+
     def nuevo_ciclo(self):
         """Deja la interfaz lista para OTRA solicitud (sin cerrar el script ni la ventana)."""
         crt.Sleep(1500)      # que la interfaz alcance a mostrar el resultado anterior
@@ -450,7 +472,10 @@ def login_a9k():
     """Ingresa al A9KTRIARA2 desde el bastion/jump host (con los algoritmos viejos que exige)."""
     # Prompt IOS XR: RP/0/RSP0/CPU0:A9KTRIARA2#
     cargar_credenciales()
-    ssh_login(CAPA3_INICIAL, ["#"], comando=comando_a9k(USUARIO))
+    if leer_ajuste("a9k_inicio", "largo") == "normal":       # Ajustes: inicio normal
+        ssh_login(CAPA3_INICIAL, ["#"])
+    else:                                                    # por defecto: el largo (algoritmos viejos)
+        ssh_login(CAPA3_INICIAL, ["#"], comando=comando_a9k(USUARIO))
     crt.Sleep(500)
     return "#"
 
@@ -484,6 +509,41 @@ def obtener_capa3_desde_bgp(salida_bgp):
             return m.group(1)
 
     return None
+
+
+def descubrir_capa3(ont_ip):
+    """Paso 2: entra al A9K y saca la IP del Capa 3 por BGP (lanza LoginError / ProcesoError si no se puede)."""
+    login_a9k()
+    cmd_bgp = "sho bgp vpnv4 unicast rd 100:15604 {}".format(ont_ip)
+    crt.Sleep(800)
+    crt.Screen.Send(cmd_bgp + "\r")
+    # La salida trae "best #1": primero el eco y luego el prompt COMPLETO del A9K (con limite de tiempo).
+    crt.Screen.ReadString(cmd_bgp, 30)
+    crt.Sleep(2500)
+    prompt_a9k_completo = "RP/0/RSP0/CPU0:{}#".format(CAPA3_INICIAL)
+    salida_bgp = crt.Screen.ReadString(prompt_a9k_completo, 90)
+    ip_capa3 = obtener_capa3_desde_bgp(salida_bgp)
+    if not ip_capa3:
+        raise ProcesoError(
+            "No se pudo identificar la IP del Capa 3 desde la salida BGP.\n\n"
+            "Comando ejecutado:\n{}\n\nSalida recibida:\n{}".format(cmd_bgp, salida_bgp))
+    return ip_capa3
+
+
+def pedir_capa3_manual(error):
+    """El A9K no respondio: el PEM puede escribir la IP del Capa 3 y el proceso sigue. None si cancela."""
+    msg = ("No se pudo entrar al A9K o sacar el Capa 3 (paso 2):\n\n{}\n\n"
+           "Si conoce la IP del Capa 3, escribala y el proceso sigue. Cancelar detiene el proceso.\n"
+           "(En Ajustes puede cambiar el inicio de sesion al A9K: largo o normal.)").format(str(error)[:500])
+    aviso = None
+    while True:
+        ip = UI.preguntar_texto(msg, aviso)
+        if ip is None:
+            return None
+        ip = ip.strip()
+        if ip_valida(ip):
+            return ip
+        aviso = "IP no valida: {}".format(ip)
 
 
 def salir_a9k():
@@ -1713,67 +1773,28 @@ def main_proceso():
 
     UI.paso(2, "Entrando al A9K y descubriendo el Capa 3")
 
-    prompt_a9k = login_a9k()
+    a9k_ok = True
+    try:
+        ip_capa3 = descubrir_capa3(ont_ip)
+    except (LoginError, ProcesoError) as e:
+        err = e
+        UI.log("Paso 2 fallo: {}".format(str(e)[:300]), "error")
+        volver_al_jump_host()
+        ip_capa3 = pedir_capa3_manual(err)
+        if not ip_capa3:
+            raise err
+        a9k_ok = False
+        UI.log("Capa 3 escrito a mano: {}".format(ip_capa3), "warn")
 
-    # ========================================================
-    # 3. DESCUBRIR EL CAPA 3 REAL MEDIANTE BGP
-    # ========================================================
-
-    cmd_bgp = (
-        "sho bgp vpnv4 unicast rd 100:15604 {}"
-    ).format(ont_ip)
-
-    crt.Sleep(800)
-    crt.Screen.Send(cmd_bgp + "\r")
-
-    # IMPORTANTE:
-    # La salida BGP contiene:
-    #
-    #   Paths: (1 available, best #1)
-    #
-    # Por eso NO usamos "#" como delimitador.
-    #
-    # Esperamos primero el eco completo del comando.
-    crt.Screen.ReadString(cmd_bgp, 30)
-
-    crt.Sleep(2500)
-
-    # El prompt del A9K inicial es conocido:
-    #
-    # RP/0/RSP0/CPU0:A9KTRIARA2#
-    #
-    # Esperamos el prompt COMPLETO para que "#1" dentro de
-    # "best #1" no corte la lectura.
-    prompt_a9k_completo = (
-        "RP/0/RSP0/CPU0:{}#"
-    ).format(CAPA3_INICIAL)
-
-    salida_bgp = crt.Screen.ReadString(
-        prompt_a9k_completo, 90           # con limite: si no llega el prompt, falla con el error en vez de quedarse
-    )
-
-    ip_capa3 = obtener_capa3_desde_bgp(
-        salida_bgp
-    )
-
-    if not ip_capa3:
-
-        raise ProcesoError(
-            "No se pudo identificar la IP del Capa 3 "
-            "desde la salida BGP.\n\n"
-            "Comando ejecutado:\n{}\n\n"
-            "Salida recibida:\n{}"
-            .format(cmd_bgp, salida_bgp)
-        )
-
-    RES["capa3_inicial"] = CAPA3_INICIAL
+    RES["capa3_inicial"] = CAPA3_INICIAL if a9k_ok else "manual"
     RES["capa3"] = ip_capa3
     UI.paso(3, "Leyendo ruta, interfaz y Capa 2")
 
-    # 4. SALIR DEL A9KTRIARA2
     # ========================================================
-
-    salir_a9k()
+    # 4. SALIR DEL A9KTRIARA2 (si se entro)
+    # ========================================================
+    if a9k_ok:
+        salir_a9k()
 
     # ========================================================
     # 5. INGRESAR AL CAPA 3 REAL
@@ -2361,6 +2382,16 @@ def _descifrar(valor):
     if p.returncode != 0:
         raise Exception("No se pudo descifrar una clave de Ajustes. Vuelva a escribirla en la interfaz.")
     return out.decode("utf-8")
+
+
+def leer_ajuste(clave, defecto=None):
+    """Un valor de ajustes.json (lo guarda la interfaz). Se lee cada vez: un cambio en Ajustes se usa enseguida."""
+    ruta = os.environ.get("HAC_ZAC_DATOS") or _carpeta_script()
+    try:
+        with open(os.path.join(ruta, "ajustes.json"), "rb") as f:
+            return json.loads(f.read().decode("utf-8")).get(clave, defecto)
+    except Exception:
+        return defecto
 
 
 def cargar_credenciales():

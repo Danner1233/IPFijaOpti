@@ -343,6 +343,8 @@ class PanelPlantilla(tk.Frame):
     def cargar(self, rec):
         self._cargando = True
         self.rec = rec
+        self.lbl_tiempo.config(text="")                     # nunca el tiempo de la cuenta anterior
+        self.after_idle(self._pintar_tiempo)
         op = rec.get("operacion") or {}
         res = estados.normalizar(rec.get("resultado") or "")
         color = C[COLOR_RES.get(res, "mut")]
@@ -401,10 +403,14 @@ class PanelPlantilla(tk.Frame):
         return tiempos.medir(self.rec or {}, self._sol_cola())
 
     def _tick_tiempo(self):
-        """Cada 30 s: ⏱ 12/15 min. Al pasarse del limite (y sin documentar) alerta UNA vez por solicitud."""
-        from . import tiempos
+        """Cada 5 s (y al abrir otra cuenta): ⏱ 12/15 min. Al pasarse del limite alerta UNA vez por solicitud."""
         if not self.winfo_exists():
             return
+        self._pintar_tiempo()
+        self.after(5000, self._tick_tiempo)
+
+    def _pintar_tiempo(self):
+        from . import tiempos
         try:
             if self.rec:
                 m = self.medir_tiempo()
@@ -427,7 +433,6 @@ class PanelPlantilla(tk.Frame):
                 self.lbl_tiempo.config(text="")
         except Exception:
             pass
-        self.after(30000, self._tick_tiempo)
 
     def _justificar_si_hace_falta(self):
         """Antes de documentar: si se paso del tiempo y no hay justificacion valida, la pide (obligatoria).
@@ -961,6 +966,50 @@ class DialogoPausa(tk.Toplevel):
         self.destroy()
 
 
+def fecha_historial(r):
+    """Dia (AAAA-MM-DD) en que se trabajo la solicitud."""
+    return str(r.get("creada") or r.get("actualizada") or "")[:10]
+
+
+class DialogoSoporte(tk.Toplevel):
+    """Justificacion OBLIGATORIA para retomar una solicitud como soporte. self.resultado = texto o None."""
+
+    def __init__(self, padre, rec):
+        super().__init__(padre)
+        self.resultado = None
+        self.title("Retomar como soporte")
+        self.configure(bg=C["bg"])
+        self.transient(padre.winfo_toplevel())
+        caja = tk.Frame(self, bg=C["bg"])
+        caja.pack(fill="both", expand=True, padx=ad.px(22), pady=ad.px(18))
+        tk.Label(caja, text="Retomar como soporte · solicitud %s" % (rec.get("id") or rec.get("key")), bg=C["bg"],
+                 fg=C["txt"], font=(FONT, 12, "bold"), anchor="w").pack(fill="x")
+        tk.Label(caja, text="Escriba por qué se retoma (obligatorio). Queda en el reporte del equipo.", bg=C["bg"],
+                 fg=C["mut"], font=(FONT, 9), anchor="w").pack(fill="x", pady=(4, 8))
+        self.t = tk.Text(caja, height=5, width=56, bg=C["card2"], fg=C["txt"], insertbackground=C["txt"],
+                         relief="flat", font=(FONT, 10), wrap="word")
+        self.t.pack(fill="both", expand=True)
+        self.lbl = tk.Label(caja, text="", bg=C["bg"], fg=C["err"], font=(FONT, 9), anchor="w")
+        self.lbl.pack(fill="x", pady=(4, 0))
+        b = ad.Flujo(caja, C["bg"])
+        b.pack(fill="x", pady=(6, 0))
+        BOTON(b, "Retomar", self._aceptar, True, 12).pack(side="left")
+        BOTON(b, "Cancelar", self.destroy, False, 10).pack(side="left", padx=6)
+        self.protocol("WM_DELETE_WINDOW", self.destroy)
+        self.update_idletasks()
+        self.grab_set()
+        self.t.focus_set()
+        self.wait_window()
+
+    def _aceptar(self):
+        j = " ".join(self.t.get("1.0", "end").split())
+        if len(j) < 5:
+            self.lbl.config(text="Escriba la justificación (obligatoria).")
+            return
+        self.resultado = j
+        self.destroy()
+
+
 class DialogoExtra(tk.Toplevel):
     """Horas extra voluntarias (fuera del turno): motivo y cuanto tiempo. self.resultado = (minutos, motivo)."""
 
@@ -1250,10 +1299,23 @@ class PanelHistorial(tk.Frame):
         self.cb_e.set(self.FILTROS_ESTADO[0])
         self.cb_e.pack(side="left", padx=(8, 0), ipady=4)
         self.cb_e.bind("<<ComboboxSelected>>", lambda e: self.refrescar())
+        # por dias: una fecha (por defecto hoy) o todas
+        from datetime import date
+        self.dia, self.todas = date.today(), False
+        fd = ad.Flujo(self, C["bg"], hueco=6)
+        fd.pack(fill="x", pady=(8, 0))
+        BOTON(fd, "◀", lambda: self._mover_dia(-1), False, 3).pack(side="left")
+        self.lbl_dia = tk.Label(fd, text="", bg=C["bg"], fg=C["txt"], font=(FONT, 11, "bold"), padx=6)
+        self.lbl_dia.pack(side="left")
+        BOTON(fd, "▶", lambda: self._mover_dia(1), False, 3).pack(side="left")
+        BOTON(fd, "Hoy", self._hoy, False, 5).pack(side="left")
+        self.b_todas = BOTON(fd, "Todas", self._alternar_todas, False, 7)
+        self.b_todas.pack(side="left")
         b2 = ad.Flujo(self, C["bg"])
         b2.pack(fill="x", pady=(8, 0))
         BOTON(b2, "Abrir", self._abrir, False, 9).pack(side="left")
         BOTON(b2, "Abrir y documentar", self._abrir_documentar, True, 18).pack(side="left", padx=5)
+        BOTON(b2, "Retomar como soporte…", self._retomar_soporte, False, 20).pack(side="left", padx=(0, 5))
         self.b_estado = BOTON(b2, "Más ▾", lambda: menu_mas(self.b_estado, [
             ("Marcar documentada / pendiente", self._alternar), ("Cambiar estado…", self._menu_estado),
             ("Ver IPs libres", self._ips_libres), None, ("Eliminar", self._eliminar)]), False, 8)
@@ -1294,6 +1356,9 @@ class PanelHistorial(tk.Frame):
         fe = self.cb_e.get()
         if fe in ESTADOS:
             regs = [r for r in regs if estados.normalizar(r.get("resultado")) == fe]
+        if not self.todas:
+            regs = [r for r in regs if fecha_historial(r) == self.dia.isoformat()]
+        self._pintar_dia()
         self.regs = regs
         for i in self.t.get_children():
             self.t.delete(i)
@@ -1312,6 +1377,51 @@ class PanelHistorial(tk.Frame):
     def _clave(self):
         sel = self.t.selection()
         return sel[0] if sel else None
+
+    _DIAS = ("Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo")
+
+    def _pintar_dia(self):
+        if self.todas:
+            self.lbl_dia.config(text="Todas las fechas")
+            self.b_todas.config(text="Por día")
+        else:
+            self.lbl_dia.config(text="%s %s" % (self._DIAS[self.dia.weekday()], self.dia.strftime("%d/%m/%Y")))
+            self.b_todas.config(text="Todas")
+
+    def _mover_dia(self, n):
+        from datetime import timedelta
+        self.todas = False
+        self.dia += timedelta(days=n)
+        self.refrescar()
+
+    def _hoy(self):
+        from datetime import date
+        self.todas, self.dia = False, date.today()
+        self.refrescar()
+
+    def _alternar_todas(self):
+        self.todas = not self.todas
+        self.refrescar()
+
+    def _retomar_soporte(self):
+        """Cualquier solicitud se puede retomar como SOPORTE, con justificacion obligatoria, si no pasaron 24 h
+        desde que se cerro."""
+        k = self._clave()
+        rec = self.sv.store.cargar(k) if k else None
+        if not rec:
+            messagebox.showinfo("Soporte", "Seleccione una solicitud del historial.", parent=self)
+            return
+        ok, motivo = self.sv.puede_retomar(rec)
+        if not ok:
+            messagebox.showinfo("Soporte", motivo, parent=self)
+            return
+        j = DialogoSoporte(self, rec).resultado
+        if not j:
+            return
+        rec = self.sv.retomar_soporte(k, j)
+        self.refrescar()
+        if rec and callable(getattr(self, "al_soporte", None)):
+            self.al_soporte(rec)
 
     def _abrir(self):
         k = self._clave()
@@ -1444,6 +1554,7 @@ class PanelAjustes(tk.Frame):
                      (("ms_usuario", "Correo", False), ("ms_clave", "Clave (opcional)", True)))
         self._bloque("SecureCRT", "Usuario y clave para entrar a los equipos.",
                      (("crt_usuario", "Usuario", False), ("crt_clave", "Clave", True)))
+        self._tarjeta_a9k()
         self._bloque("Carpeta del equipo", "Carpeta de OneDrive/SharePoint que TODOS los PEM tienen sincronizada. "
                      "Ahí cada uno publica si está en línea (pestaña Equipo). Requiere su nombre en SharePoint "
                      "(funciones avanzadas).", (("carpeta_equipo", "Carpeta", False),))
@@ -1575,6 +1686,32 @@ class PanelAjustes(tk.Frame):
             if clave == "securecrt_exe":
                 e.config(width=48)
                 BOTON(inner, "Examinar…", lambda en=e: self._examinar_exe(en), False, 10).grid(row=3, column=1, sticky="w", padx=(8, 0))
+
+    # ---- inicio de sesion al A9K (paso 2)
+    def _tarjeta_a9k(self):
+        card = tk.Frame(self, bg=C["card"], highlightbackground=C["line"], highlightcolor=C["line"],
+                        highlightthickness=1)
+        card.pack(fill="x", pady=(0, 10))
+        inner = tk.Frame(card, bg=C["card"])
+        inner.pack(fill="x", padx=22, pady=14)
+        tk.Label(inner, text="Inicio de sesión al A9K (paso 2)", bg=C["card"], fg=C["txt"],
+                 font=(FONT, 12, "bold"), anchor="w").pack(fill="x")
+        tk.Label(inner, text="Si uno deja de funcionar, cambie al otro. Se aplica desde la siguiente solicitud.",
+                 bg=C["card"], fg=C["mut"], font=(FONT, 9), anchor="w").pack(fill="x", pady=(0, 6))
+        self.a9k = tk.StringVar(value=(self.sv.ajustes.get("a9k_inicio") if self.sv else "") or "largo")
+        for valor, txt in (("largo", "Largo (algoritmos viejos: OPENSSL_ENABLE_SHA1_SIGNATURES=1 ssh -o …) · recomendado"),
+                           ("normal", "Normal (ssh usuario@A9KTRIARA2)")):
+            tk.Radiobutton(inner, text=txt, variable=self.a9k, value=valor, command=self._guardar_a9k,
+                           bg=C["card"], fg=C["txt"], activebackground=C["card"], selectcolor=C["bg"],
+                           font=(FONT, 10), bd=0, highlightthickness=0, anchor="w").pack(fill="x")
+
+    def _guardar_a9k(self):
+        if not self.sv:
+            return
+        from .servicio import guardar_ajustes
+        self.sv.ajustes["a9k_inicio"] = self.a9k.get()
+        guardar_ajustes(self.sv.ajustes)
+        self.lbl.config(text="Inicio de sesión al A9K: %s" % self.a9k.get(), fg=C["ok"])
 
     # ---- rol administrador (PIN)
     def _tarjeta_admin(self, padre):

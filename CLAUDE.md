@@ -110,7 +110,7 @@ Agente de IA que responde a técnicos (y luego por WhatsApp): lee el estado de l
   Reporte `horas_extra_<mes>_<PEM>.csv`; Reportes muestra horas extra del día y del mes. Prueba: test_turnos_extra.
 - Horas extra: SOLO las voluntarias. Terminar una solicitud después del turno se permite pero NO cuenta.
 - Observaciones en SP: solo la observación del PEM (sin fecha/PEM/estado/causa; `sp_lector.cambios_estado`).
-  Sin botón «Liberar» en la Cola. Pausas de 15/30/60 min.
+  Sin botón «Liberar» en la Cola. Pausas de 15/60 min.
 - Reportes: `reportes/<PEM>/<AAAA-MM>/Solicitudes|Pausas|Conexion|Horas extra.csv`; los archivos sueltos de antes
   se mueven solos (`reportes.migrar`, al leer).
 - Conteo de la cola: el lector de SP deja `sp_conteo.json` en cada vuelta (`cola.guardar_conteo`); la pestaña Cola lo
@@ -138,3 +138,12 @@ Agente de IA que responde a técnicos (y luego por WhatsApp): lee el estado de l
 - Rol de administrador: activarlo con el PIN prende el reparto de verdad (`admin_repartir` True, `admin_simular` False);
   quitarlo lo apaga. Las casillas de Admin siguen a los ajustes (`_sincronizar_casillas`). La Cola avisa en rojo si soy
   admin y el reparto está apagado o en simulación (`panel_centro.aviso_reparto`). Prueba: test_admin_reparto.
+- Mejoras PEM (2026-11-26): alerta de asignado (`PanelCola._avisar_nuevas` → `App._alerta_asignada`: sonido, al frente
+  y aviso); descanso configurable en Admin (`reparto_equipo.ritmo`/`guardar_ritmo`, `<carpeta_equipo>/reparto_ajustes.json`,
+  pocas/cuatro/muchas en s); tiempo de gestión se repinta al abrir otra cuenta y cada 5 s (`_pintar_tiempo`);
+  documentar obligatorio (`cola.pendiente_de_documentar`: no se procesa otra con una «por documentar");
+  Historial por días (◀ fecha ▶ / Hoy / Todas, `fecha_historial`) y «Retomar como soporte…» (justificación
+  obligatoria, `DialogoSoporte`, `Servicio.puede_retomar`/`retomar_soporte`, máx. 24 h desde el cierre; reporte
+  «Retomada como soporte» y el cierre sale «Soporte»); SOLICITUDES guarda SOLO las exitosas; Ajustes «Inicio de
+  sesión al A9K» largo (defecto) / normal (`a9k_inicio`, el script lo lee con `leer_ajuste`); si falla el paso 2,
+  el PEM puede escribir la IP del Capa 3 a mano (`pedir_capa3_manual`, `UI.preguntar_texto`). Prueba: test_mejoras_pem.
