@@ -139,11 +139,13 @@ Agente de IA que responde a técnicos (y luego por WhatsApp): lee el estado de l
   quitarlo lo apaga. Las casillas de Admin siguen a los ajustes (`_sincronizar_casillas`). La Cola avisa en rojo si soy
   admin y el reparto está apagado o en simulación (`panel_centro.aviso_reparto`). Prueba: test_admin_reparto.
 - Mejoras PEM (2026-11-26): alerta de asignado (`PanelCola._avisar_nuevas` → `App._alerta_asignada`: sonido, al frente
-  y aviso); descanso configurable en Admin (`reparto_equipo.ritmo`/`guardar_ritmo`, `<carpeta_equipo>/reparto_ajustes.json`,
-  pocas/cuatro/muchas en s); tiempo de gestión se repinta al abrir otra cuenta y cada 5 s (`_pintar_tiempo`);
+  y aviso); descanso entre cuentas LO ESCOGE CADA PEM en Ajustes («Mi tiempo entre cuentas», ajuste `mi_descanso`,
+  pocas/cuatro/muchas en s; se publica en su presencia y el reparto lo usa por PEM: `descansos_por_nombre`, `por_pem`); tiempo de gestión se repinta al abrir otra cuenta y cada 5 s (`_pintar_tiempo`);
   documentar obligatorio (`cola.pendiente_de_documentar`: no se procesa otra con una «por documentar");
   Historial por días (◀ fecha ▶ / Hoy / Todas, `fecha_historial`) y «Retomar como soporte…» (justificación
   obligatoria, `DialogoSoporte`, `Servicio.puede_retomar`/`retomar_soporte`, máx. 24 h desde el cierre; reporte
   «Retomada como soporte» y el cierre sale «Soporte»); SOLICITUDES guarda SOLO las exitosas; Ajustes «Inicio de
   sesión al A9K» largo (defecto) / normal (`a9k_inicio`, el script lo lee con `leer_ajuste`); si falla el paso 2,
   el PEM puede escribir la IP del Capa 3 a mano (`pedir_capa3_manual`, `UI.preguntar_texto`). Prueba: test_mejoras_pem.
+- `servicio.AJUSTES_DEFECTO` debe tener TODA clave nueva de ajustes: `cargar_ajustes` descarta las que no están (pasó con
+  `a9k_inicio`, `mi_descanso`, `admin_respaldo`). Prueba: test_mejoras_pem.PruebasAjustesPersisten.

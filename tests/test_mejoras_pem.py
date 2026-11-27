@@ -42,20 +42,32 @@ class PruebasDescanso(unittest.TestCase):
     def test_por_defecto(self):
         self.assertEqual([R.descanso_s(n) for n in (1, 3, 4, 5, 9)], [90, 90, 45, 0, 0])
 
-    def test_configurado_por_el_admin(self):
-        c = tempfile.mkdtemp()
-        R.guardar_ritmo(c, 0, 10, 0, "Danner")
-        r = R.ritmo(c)
-        self.assertEqual(r, {"pocas": 0, "cuatro": 10, "muchas": 0})
+    def test_cada_pem_escoge_el_suyo(self):
         items = [libre(1), libre(2), cerrada("Ana", 5)]
-        self.assertEqual(R.en_descanso(items, ROSTER, AHORA), {"Ana": 85}, "sin configurar: 1 min 30 s")
-        self.assertEqual(R.en_descanso(items, ROSTER, AHORA, r), {}, "con 0 s llega de una aunque haya 2")
-        self.assertEqual([n for _, n in R.plan(items, ROSTER, PRES, AHORA, ritmo=r)], ["Ana"])
+        self.assertEqual(R.en_descanso(items, ROSTER, AHORA), {"Ana": 85}, "sin escoger: 1 min 30 s")
+        por_pem = {"ana": {"pocas": 0, "cuatro": 10, "muchas": 0}}
+        self.assertEqual(R.en_descanso(items, ROSTER, AHORA, por_pem=por_pem), {}, "Ana escogio 0: le llega de una")
+        self.assertEqual([n for _, n in R.plan(items, ROSTER, PRES, AHORA, por_pem=por_pem)], ["Ana"])
+        roster2 = ROSTER + [{"nombre": "Beto", "activo": True, "franja": "", "ultimo": ""}]
+        items2 = items + [dict(cerrada("Beto", 5), ID=901)]
+        self.assertEqual(R.en_descanso(items2, roster2, AHORA, por_pem=por_pem), {"Beto": 85},
+                         "Beto no escogio: usa el de siempre")
+
+    def test_se_publica_en_la_presencia(self):
+        from hac_zac import presencia
+        c = tempfile.mkdtemp()
+        ahora = datetime.now()
+        presencia.publicar(c, "Ana", ahora, False, ahora, descanso={"pocas": 30, "cuatro": 15, "muchas": 0})
+        presencia.publicar(c, "Beto", ahora, False, ahora)
+        self.assertEqual(R.descansos_por_nombre(c), {"ana": {"pocas": 30, "cuatro": 15, "muchas": 0}})
 
     def test_valores_fuera_de_rango(self):
         with self.assertRaises(ValueError):
-            R.guardar_ritmo(tempfile.mkdtemp(), -1, 0, 0)
-        self.assertEqual(R.ritmo(""), R.RITMO)
+            R.validar_ritmo(-1, 0, 0)
+        with self.assertRaises(ValueError):
+            R.validar_ritmo("abc", 0, 0)
+        self.assertEqual(R.validar_ritmo("", "20", 5), {"pocas": 0, "cuatro": 20, "muchas": 5})
+        self.assertIsNone(R.normalizar_ritmo({"pocas": "x"}))
 
 
 class PruebasAlertaYDocumentar(unittest.TestCase):
@@ -126,6 +138,30 @@ class PruebasHistorial(unittest.TestCase):
     def test_fecha(self):
         self.assertEqual(panel.fecha_historial({"creada": "2026-11-26T10:00:00"}), "2026-11-26")
         self.assertEqual(panel.fecha_historial({"actualizada": "2026-11-25T09:00:00"}), "2026-11-25")
+
+
+class PruebasAjustesDescanso(unittest.TestCase):
+    def test_guardar_mi_tiempo(self):
+        aj, publicado = {}, []
+        campos = {"pocas": "0", "cuatro": "30", "muchas": "0"}
+        yo = types.SimpleNamespace(sv=types.SimpleNamespace(ajustes=aj), al_descanso=lambda: publicado.append(1),
+                                   e_descanso={k: types.SimpleNamespace(get=lambda v=v: v) for k, v in campos.items()},
+                                   lbl=types.SimpleNamespace(config=lambda **k: None))
+        with mock.patch("hac_zac.servicio.guardar_ajustes"), mock.patch.dict(panel.C, {"ok": "#2f7a45"}):
+            panel.PanelAjustes._guardar_descanso(yo)
+        self.assertEqual((aj["mi_descanso"], publicado), ({"pocas": 0, "cuatro": 30, "muchas": 0}, [1]))
+
+
+class PruebasAjustesPersisten(unittest.TestCase):
+    def test_no_se_pierden_al_reabrir(self):
+        from hac_zac import servicio
+        aj = servicio.cargar_ajustes()
+        aj.update({"a9k_inicio": "normal", "mi_descanso": {"pocas": 0, "cuatro": 20, "muchas": 0},
+                   "admin_respaldo": False})
+        servicio.guardar_ajustes(aj)
+        otra = servicio.cargar_ajustes()
+        self.assertEqual((otra["a9k_inicio"], otra["mi_descanso"]["cuatro"], otra["admin_respaldo"]),
+                         ("normal", 20, False))
 
 
 class PruebasScript(unittest.TestCase):

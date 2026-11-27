@@ -65,10 +65,9 @@ def liberadores(item):
 # ---------------------------------------------------------------------------------------------- ritmo
 # Cuantas libres hay decide cuanto descansa el PEM que ACABA de cerrar una antes de recibir la siguiente:
 # pocas libres -> descansa; muchas -> se reparte sin pausa. [(maximo de libres, segundos de descanso)]
-# Por defecto: 1-3 libres: 1 min 30 s · 4 libres: 45 s · 5 o mas: sin descanso (de una). El admin lo cambia en Admin
-# (queda en <carpeta_equipo>/reparto_ajustes.json, asi todos los admin reparten igual).
+# Descanso tras cerrar una, segun cuantas libres hay. LO ESCOGE CADA PEM en su app (Ajustes) y lo publica en su
+# presencia; si no lo ha escogido: 1-3 libres 1 min 30 s · 4 libres 45 s · 5 o mas sin descanso (de una).
 RITMO = {"pocas": 90, "cuatro": 45, "muchas": 0}
-RITMO_ARCHIVO = "reparto_ajustes.json"
 RITMO_MAX_S = 1800
 
 
@@ -81,32 +80,43 @@ def descanso_s(libres, ritmo=None):
     return r["muchas"]
 
 
-def ritmo(carpeta_equipo):
-    """El descanso que configuro el admin (o el de siempre)."""
-    out = dict(RITMO)
-    if not carpeta_equipo:
-        return out
-    try:
-        with open(os.path.join(carpeta_equipo, RITMO_ARCHIVO), encoding="utf-8") as f:
-            d = json.load(f).get("descanso") or {}
-        for k in RITMO:
-            if k in d:
-                out[k] = max(0, min(RITMO_MAX_S, int(d[k])))
-    except (OSError, ValueError, TypeError, AttributeError):
-        pass
+def validar_ritmo(pocas, cuatro, muchas):
+    """Los tres valores en segundos (0 a RITMO_MAX_S). ValueError si no."""
+    out = {}
+    for k, v in (("pocas", pocas), ("cuatro", cuatro), ("muchas", muchas)):
+        v = int(str(v).strip() or "0")
+        if not 0 <= v <= RITMO_MAX_S:
+            raise ValueError("El descanso va de 0 a %d segundos." % RITMO_MAX_S)
+        out[k] = v
     return out
 
 
-def guardar_ritmo(carpeta_equipo, pocas, cuatro, muchas, quien=""):
-    vals = {}
-    for k, v in (("pocas", pocas), ("cuatro", cuatro), ("muchas", muchas)):
-        v = int(v)
-        if not 0 <= v <= RITMO_MAX_S:
-            raise ValueError("El descanso va de 0 a %d segundos." % RITMO_MAX_S)
-        vals[k] = v
-    _escribir_json(os.path.join(carpeta_equipo, RITMO_ARCHIVO),
-                   {"descanso": vals, "por": quien, "actualizado": datetime.now().isoformat(timespec="seconds")})
-    return vals
+def normalizar_ritmo(d):
+    """Un descanso publicado (puede venir incompleto o mal): solo valores validos; None si no hay nada usable."""
+    if not isinstance(d, dict):
+        return None
+    out = {}
+    for k in RITMO:
+        try:
+            v = int(d[k])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if 0 <= v <= RITMO_MAX_S:
+            out[k] = v
+    return out or None
+
+
+def descansos_por_nombre(carpeta_equipo, ahora=None):
+    """{nombre plano: descanso} que cada PEM escogio en su app (lo publica en su presencia)."""
+    from . import presencia
+    if not carpeta_equipo:
+        return {}
+    out = {}
+    for r in presencia.equipo(carpeta_equipo, ahora):
+        d = normalizar_ritmo(r.get("descanso"))
+        if d:
+            out[_plano(r["nombre"])] = d
+    return out
 
 
 def ultimo_cierre(items, nombre):
@@ -125,14 +135,16 @@ def ultimo_cierre(items, nombre):
     return mejor
 
 
-def en_descanso(items, roster, ahora=None, ritmo=None):
-    """{nombre: segundos que le faltan} de los PEM que acaban de cerrar y aun descansan (segun cuantas libres hay)."""
+def en_descanso(items, roster, ahora=None, ritmo=None, por_pem=None):
+    """{nombre: segundos que le faltan} de los PEM que acaban de cerrar y aun descansan (segun cuantas libres hay y
+    el descanso que escogio cada uno: `por_pem` = {nombre plano: descanso})."""
     ahora = ahora or datetime.now()
-    seg = descanso_s(sum(1 for it in items if cola.es_libre(it)), ritmo)
+    libres = sum(1 for it in items if cola.es_libre(it))
     out = {}
-    if not seg:
-        return out
     for p in roster:
+        seg = descanso_s(libres, (por_pem or {}).get(_plano(p["nombre"])) or ritmo)
+        if not seg:
+            continue
         t = ultimo_cierre(items, p["nombre"])
         if t:
             falta = seg - (ahora - t).total_seconds()
@@ -150,9 +162,9 @@ def elegibles(roster, presencia_por_nombre, ocup, ahora=None, extra=()):
     return sorted(cand, key=lambda p: p.get("ultimo") or "")
 
 
-def plan(items, roster, presencia_por_nombre, ahora=None, extra=(), ritmo=None):
+def plan(items, roster, presencia_por_nombre, ahora=None, extra=(), ritmo=None, por_pem=None):
     """[(item, nombre)] a asignar ahora."""
-    ocup = ocupados(items, roster, ahora) | set(en_descanso(items, roster, ahora, ritmo))   # ritmo: descansan
+    ocup = ocupados(items, roster, ahora) | set(en_descanso(items, roster, ahora, ritmo, por_pem))   # descansan
     cand = elegibles(roster, presencia_por_nombre, ocup, ahora, extra)
     libres = sorted((it for it in items if cola.es_libre(it)), key=lambda i: str(i.get("Created") or ""))
     out = []

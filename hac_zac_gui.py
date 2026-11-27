@@ -184,6 +184,7 @@ class App(tk.Tk):
         if not demo:
             self.v_cola.al_asignar = self._alerta_asignada      # aviso cuando me asignan una cuenta
         self.v_hist.al_soporte = self._retomar_soporte
+        self.v_aj.al_descanso = self._publicar_presencia      # mi tiempo entre cuentas: al equipo de una
         self.v_admin = panel_centro.PanelAdmin(self.cont, self.sv)
         self.v_reportes = panel_centro.PanelReportes(self.cont, self.sv)
         self.v_equipo = panel_centro.PanelEquipo(self.cont, self.sv)
@@ -281,7 +282,8 @@ class App(tk.Tk):
                         extra = horas_extra.seguir(carpeta, nombre, reparto_equipo.franja_de(carpeta, nombre), caso)
                     except Exception:
                         extra = horas_extra.mi_extra()
-                    reg = presencia.publicar(carpeta, nombre, ultima, ocupado, pausa=pausa, caso=caso, extra=extra)
+                    reg = presencia.publicar(carpeta, nombre, ultima, ocupado, pausa=pausa, caso=caso, extra=extra,
+                                             descanso=self.sv.ajustes.get("mi_descanso"))
                     self._publicado = datetime.now()
                     from hac_zac import reportes
                     reportes.seguir_conexion(carpeta, nombre, "pausa" if pausa else reg["estado"])

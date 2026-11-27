@@ -718,43 +718,12 @@ class PanelAdmin(tk.Frame):
                        % reparto_equipo.RESPALDO_MIN, variable=self.respaldo, command=self._guardar,
                        bg=P.C["card"], fg=P.C["mut"], activebackground=P.C["card"], selectcolor=P.C["bg"],
                        font=(P.FONT, 10), bd=0, highlightthickness=0).pack(side="left")
-        # Descanso tras cerrar, segun cuantas haya en cola (lo comparte todo el equipo)
-        fila_r = P.ad.Flujo(card, P.C["card"], hueco=8)
-        fila_r.pack(fill="x", padx=18, pady=(0, 12))
-        tk.Label(fila_r, text="Descanso tras cerrar (segundos):", bg=P.C["card"], fg=P.C["txt"],
-                 font=(P.FONT, 10, "bold")).pack(side="left")
-        self.e_ritmo = {}
-        r = reparto_equipo.ritmo(self._carpeta())
-        for clave, txt in (("pocas", "con 1 a 3 en cola"), ("cuatro", "con 4"), ("muchas", "con 5 o más")):
-            tk.Label(fila_r, text=txt, bg=P.C["card"], fg=P.C["mut"], font=(P.FONT, 10)).pack(side="left")
-            e = P._entry(fila_r, width=5)
-            e.insert(0, str(r[clave]))
-            e.pack(side="left", ipady=3)
-            self.e_ritmo[clave] = e
-        P.BOTON(fila_r, "Guardar descanso", self._guardar_ritmo, False, 16).pack(side="left")
         self.lbl = tk.Label(self, text="", bg=P.C["bg"], fg=P.C["mut"], font=(P.FONT, 9), anchor="w", justify="left")
         self.lbl.pack(fill="x", pady=(6, 0))
         P.ad.envolver(self.lbl)
         self._tarea = None
         self._casos = {}
         self.refrescar()
-
-    def _guardar_ritmo(self):
-        c = self._carpeta()
-        if not c:
-            messagebox.showinfo("Descanso", "Configure la carpeta del equipo en Ajustes.", parent=self)
-            return
-        try:
-            v = reparto_equipo.guardar_ritmo(c, *(self.e_ritmo[k].get().strip() or "0"
-                                                   for k in ("pocas", "cuatro", "muchas")),
-                                             quien=(self.sv.ajustes.get("pem_nombre") or ""))
-        except ValueError as ex:
-            messagebox.showerror("Descanso", "Escriba solo números de 0 a %d.\n\n%s" % (
-                reparto_equipo.RITMO_MAX_S, ex), parent=self)
-            return
-        messagebox.showinfo("Descanso", "Guardado. Desde la próxima vuelta del reparto:\n\n"
-                            "con 1 a 3 en cola: %d s · con 4: %d s · con 5 o más: %d s" % (
-                                v["pocas"], v["cuatro"], v["muchas"]), parent=self)
 
     def _carpeta(self):
         return (self.sv.ajustes.get("carpeta_equipo") or "").strip()

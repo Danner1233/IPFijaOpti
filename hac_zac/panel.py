@@ -1555,6 +1555,7 @@ class PanelAjustes(tk.Frame):
         self._bloque("SecureCRT", "Usuario y clave para entrar a los equipos.",
                      (("crt_usuario", "Usuario", False), ("crt_clave", "Clave", True)))
         self._tarjeta_a9k()
+        self._tarjeta_descanso()
         self._bloque("Carpeta del equipo", "Carpeta de OneDrive/SharePoint que TODOS los PEM tienen sincronizada. "
                      "Ahí cada uno publica si está en línea (pestaña Equipo). Requiere su nombre en SharePoint "
                      "(funciones avanzadas).", (("carpeta_equipo", "Carpeta", False),))
@@ -1712,6 +1713,48 @@ class PanelAjustes(tk.Frame):
         self.sv.ajustes["a9k_inicio"] = self.a9k.get()
         guardar_ajustes(self.sv.ajustes)
         self.lbl.config(text="Inicio de sesión al A9K: %s" % self.a9k.get(), fg=C["ok"])
+
+    # ---- mi tiempo entre cuentas (lo respeta el reparto del admin)
+    def _tarjeta_descanso(self):
+        from . import reparto_equipo as R
+        card = tk.Frame(self, bg=C["card"], highlightbackground=C["line"], highlightcolor=C["line"],
+                        highlightthickness=1)
+        card.pack(fill="x", pady=(0, 10))
+        inner = tk.Frame(card, bg=C["card"])
+        inner.pack(fill="x", padx=22, pady=14)
+        tk.Label(inner, text="Mi tiempo entre cuentas", bg=C["card"], fg=C["txt"], font=(FONT, 12, "bold"),
+                 anchor="w").pack(fill="x")
+        tk.Label(inner, text="Segundos que descansa después de cerrar una, según cuántas haya en cola. 0 = le llega "
+                 "de una. El reparto del admin lo respeta.", bg=C["card"], fg=C["mut"], font=(FONT, 9),
+                 anchor="w", justify="left").pack(fill="x", pady=(0, 6))
+        fila = ad.Flujo(inner, C["card"], hueco=8)
+        fila.pack(fill="x")
+        actual = dict(R.RITMO, **(R.normalizar_ritmo((self.sv.ajustes if self.sv else {}).get("mi_descanso")) or {}))
+        self.e_descanso = {}
+        for clave, txt in (("pocas", "con 1 a 3 en cola"), ("cuatro", "con 4"), ("muchas", "con 5 o más")):
+            tk.Label(fila, text=txt, bg=C["card"], fg=C["mut"], font=(FONT, 10)).pack(side="left")
+            e = _entry(fila, width=5)
+            e.insert(0, str(actual[clave]))
+            e.pack(side="left", ipady=3)
+            self.e_descanso[clave] = e
+        BOTON(fila, "Guardar mi tiempo", self._guardar_descanso, False, 16).pack(side="left")
+
+    def _guardar_descanso(self):
+        from . import reparto_equipo as R
+        from .servicio import guardar_ajustes
+        try:
+            d = R.validar_ritmo(*(self.e_descanso[k].get() for k in ("pocas", "cuatro", "muchas")))
+        except ValueError as ex:
+            messagebox.showerror("Mi tiempo entre cuentas", "Escriba solo números de 0 a %d.\n\n%s" % (
+                R.RITMO_MAX_S, ex), parent=self)
+            return
+        if self.sv:
+            self.sv.ajustes["mi_descanso"] = d
+            guardar_ajustes(self.sv.ajustes)
+        if callable(getattr(self, "al_descanso", None)):
+            self.al_descanso()                          # se publica ya al equipo
+        self.lbl.config(text="Mi tiempo entre cuentas: %d / %d / %d s" % (d["pocas"], d["cuatro"], d["muchas"]),
+                        fg=C["ok"])
 
     # ---- rol administrador (PIN)
     def _tarjeta_admin(self, padre):

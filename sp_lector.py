@@ -308,13 +308,13 @@ def repartir_equipo(driver, items, aj, log=print):
         log("   [admin] reparte %s (hace %d s): usted queda de respaldo" % (otro, s or 0))
         return []
     roster = reparto_equipo.roster(carpeta)
-    ritmo = reparto_equipo.ritmo(carpeta)                 # descanso que configuro el admin
-    descansan = reparto_equipo.en_descanso(items, roster, ritmo=ritmo)
+    por_pem = reparto_equipo.descansos_por_nombre(carpeta)   # el descanso que escogio cada PEM en su app
+    descansan = reparto_equipo.en_descanso(items, roster, por_pem=por_pem)
     if descansan:
         log("   [admin] ritmo (%d libres): descansan %s" % (sum(1 for it in items if cola.es_libre(it)), ", ".join(
             "%s %d s" % kv for kv in descansan.items())))
     plan = reparto_equipo.plan(items, roster, reparto_equipo.presencia_por_nombre(carpeta),
-                               extra=reparto_equipo.extras_por_nombre(carpeta), ritmo=ritmo)
+                               extra=reparto_equipo.extras_por_nombre(carpeta), por_pem=por_pem)
     hechas = []
     for it, nombre in plan:
         if simular:

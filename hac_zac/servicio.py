@@ -33,7 +33,9 @@ def configurador_de(aj):
 
 
 AJUSTES_DEFECTO = {"configurador": "", "carpeta_plantillas": "", "formato_carpeta": "%m-%d", "pem_nombre": "", "auto_asignar": False, "securecrt_exe": "", "sesion_crt": "", "servidor_central": "", "carpeta_equipo": "", "rol_admin": False, "admin_repartir": False, "admin_simular": True, "subcarpeta_dia": True, "modo_avanzado": False,
-                    "auto_procesar": False, "flujo_al_abrir": False, "ver_sp": True, "ver_correo": True, "ver_portal": True}
+                    "auto_procesar": False, "flujo_al_abrir": False, "ver_sp": True, "ver_correo": True, "ver_portal": True,
+                    # sin estar aqui, cargar_ajustes los descartaba al abrir (y se perdian al guardar)
+                    "admin_respaldo": True, "a9k_inicio": "largo", "mi_descanso": None}
 
 
 def cargar_ajustes() -> dict:

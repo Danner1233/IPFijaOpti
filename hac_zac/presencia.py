@@ -151,7 +151,8 @@ def texto_pausa(pausa):
     return ETIQUETA["pausa"] + (": " + pausa["razon"] if pausa.get("razon") else "") + hasta
 
 
-def publicar(carpeta_equipo, nombre, ultima_actividad, ocupado, ahora=None, pausa=None, caso="", extra=None):
+def publicar(carpeta_equipo, nombre, ultima_actividad, ocupado, ahora=None, pausa=None, caso="", extra=None,
+             descanso=None):
     """Escribe mi estado y suma mis minutos en linea de hoy. Devuelve el registro escrito.
     Si hay dos ventanas abiertas en este PC (script y centro de control), se toma la actividad mas reciente y el
     tiempo no se cuenta doble (se suma desde el ultimo 'tick' guardado, no por ventana)."""
@@ -178,6 +179,8 @@ def publicar(carpeta_equipo, nombre, ultima_actividad, ocupado, ahora=None, paus
     pausa = pausa_vigente(pausa, ahora)
     if pausa:
         reg["pausa"] = {"hasta": pausa.get("hasta", ""), "razon": pausa.get("razon", "")}
+    if isinstance(descanso, dict) and descanso:              # el tiempo entre cuentas que escogio el PEM
+        reg["descanso"] = {k: descanso[k] for k in ("pocas", "cuatro", "muchas") if k in descanso}
     if isinstance(extra, dict) and extra.get("desde"):       # horas extra en curso (ver horas_extra.py)
         reg["extra"] = {k: extra.get(k, "") for k in ("tipo", "desde", "hasta", "motivo", "caso")}
     tmp = ruta + ".tmp"
@@ -217,7 +220,8 @@ def equipo(carpeta_equipo, ahora=None):
         out.append({"nombre": r["nombre"], "estado": estado, "ultima_actividad": r.get("ultima_actividad") or "",
                     "actualizado": r.get("actualizado") or "",
                     "en_linea_hoy_min": int((r.get("en_linea_hoy_s") or 0) / 60) if hoy else 0,
-                    "pausa": pausa, "caso": r.get("caso") or "", "extra": extra})
+                    "pausa": pausa, "caso": r.get("caso") or "", "extra": extra,
+                    "descanso": r.get("descanso") if isinstance(r.get("descanso"), dict) else None})
     # Una fila por persona: si hay copias en conflicto de OneDrive, vale la MAS RECIENTE.
     unico = {}
     for x in out:
