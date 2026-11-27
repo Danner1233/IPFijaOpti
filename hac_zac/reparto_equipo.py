@@ -68,7 +68,7 @@ def liberadores(item):
 # Descanso tras cerrar una, segun cuantas libres hay. LO ESCOGE CADA PEM en su app (Ajustes) y lo publica en su
 # presencia; si no lo ha escogido: 1-3 libres 1 min 30 s · 4 libres 45 s · 5 o mas sin descanso (de una).
 RITMO = {"pocas": 90, "cuatro": 45, "muchas": 0}
-RITMO_MAX_S = 1800
+RITMO_MAX_S = 90          # nadie descansa mas de 1 min 30 s por cuenta
 
 
 def descanso_s(libres, ritmo=None):
@@ -101,8 +101,8 @@ def normalizar_ritmo(d):
             v = int(d[k])
         except (KeyError, TypeError, ValueError):
             continue
-        if 0 <= v <= RITMO_MAX_S:
-            out[k] = v
+        if v >= 0:
+            out[k] = min(v, RITMO_MAX_S)            # un valor viejo mayor al tope se toma como el tope
     return out or None
 
 

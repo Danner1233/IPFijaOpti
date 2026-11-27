@@ -69,6 +69,15 @@ class PruebasDescanso(unittest.TestCase):
         self.assertEqual(R.validar_ritmo("", "20", 5), {"pocas": 0, "cuatro": 20, "muchas": 5})
         self.assertIsNone(R.normalizar_ritmo({"pocas": "x"}))
 
+    def test_tope_de_90_segundos(self):
+        self.assertEqual(R.RITMO_MAX_S, 90)
+        self.assertEqual(R.validar_ritmo(90, 90, 90), {"pocas": 90, "cuatro": 90, "muchas": 90})
+        for malo in (91, 300):
+            with self.assertRaises(ValueError):
+                R.validar_ritmo(malo, 0, 0)
+        self.assertEqual(R.normalizar_ritmo({"pocas": 300, "cuatro": 10}), {"pocas": 90, "cuatro": 10},
+                         "un valor viejo publicado mayor al tope se toma como 90")
+
 
 class PruebasAlertaYDocumentar(unittest.TestCase):
     def setUp(self):

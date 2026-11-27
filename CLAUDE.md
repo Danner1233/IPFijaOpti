@@ -149,3 +149,5 @@ Agente de IA que responde a técnicos (y luego por WhatsApp): lee el estado de l
   el PEM puede escribir la IP del Capa 3 a mano (`pedir_capa3_manual`, `UI.preguntar_texto`). Prueba: test_mejoras_pem.
 - `servicio.AJUSTES_DEFECTO` debe tener TODA clave nueva de ajustes: `cargar_ajustes` descarta las que no están (pasó con
   `a9k_inicio`, `mi_descanso`, `admin_respaldo`). Prueba: test_mejoras_pem.PruebasAjustesPersisten.
+- Tiempo entre cuentas del PEM: de 0 a 90 s (`reparto_equipo.RITMO_MAX_S`); más no se guarda y un valor publicado
+  mayor se toma como 90 (`normalizar_ritmo`).
