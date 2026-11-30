@@ -151,3 +151,6 @@ Agente de IA que responde a técnicos (y luego por WhatsApp): lee el estado de l
   `a9k_inicio`, `mi_descanso`, `admin_respaldo`). Prueba: test_mejoras_pem.PruebasAjustesPersisten.
 - Tiempo entre cuentas del PEM: de 0 a 90 s (`reparto_equipo.RITMO_MAX_S`); más no se guarda y un valor publicado
   mayor se toma como 90 (`normalizar_ritmo`).
+- Plantillas cerradas (SOLO Exitosas): directo en `<DOCUMENTACIONES_IPFIJA>/IP FIJA GENERAL/<solicitud>_<RR> - <PEM>.txt`,
+  sin subcarpetas, para todo el equipo (`reportes.carpeta_general` = junto a la carpeta del equipo; no se crea si la
+  carpeta de Jonatan no está en el PC). `SOLICITUDES` ya no se usa. Prueba: test_acs_carpetas.PruebasIPFijaGeneral.

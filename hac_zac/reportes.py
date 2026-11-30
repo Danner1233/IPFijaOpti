@@ -341,26 +341,49 @@ def ordenar_existentes(carpeta_equipo):
     return n
 
 
+# Plantillas EXITOSAS de todo el equipo, sueltas (sin subcarpetas), en la carpeta de Jonatan:
+# <DOCUMENTACIONES_IPFIJA>/IP FIJA GENERAL/<solicitud>_<RR> - <PEM>.txt   (al lado de la carpeta del equipo)
+CARPETA_GENERAL = "IP FIJA GENERAL"
+
+
+def carpeta_general(carpeta_equipo):
+    """IP FIJA GENERAL junto a la carpeta del equipo (AUTOMATISMO 2026): sirve aunque cada PC tenga otra ruta."""
+    if not carpeta_equipo:
+        return ""
+    return os.path.join(os.path.dirname(os.path.normpath(carpeta_equipo)), CARPETA_GENERAL)
+
+
+def archivo_general(carpeta_equipo, nombre, rec):
+    base = os.path.splitext(_nombre_archivo(rec))[0]
+    return os.path.join(carpeta_general(carpeta_equipo), "%s - %s.txt" % (base, carpeta_pem(nombre)))
+
+
 def guardar_plantilla(carpeta_equipo, nombre, rec, ahora=None):
-    """Al cerrar la solicitud, su plantilla queda en UNA sola carpeta para todo el equipo:
-    SOLICITUDES/<mes>/<dia>/<solicitud>_<RR> - <Resultado> - <PEM>.txt. Si despues se cambia el resultado, se
-    reemplaza. Devuelve la ruta o None."""
+    """Al cerrar una solicitud EXITOSA, su plantilla queda directo en IP FIJA GENERAL (todos los PEM, sin
+    subcarpetas). Las No exitosas y Escalamientos no se guardan; si una deja de ser exitosa, se quita.
+    Devuelve la ruta o None."""
     from . import estados
-    est = estados.normalizar((rec or {}).get("resultado") or "")
-    texto = str((rec or {}).get("preview") or "")
+    rec = rec or {}
+    est = estados.normalizar(rec.get("resultado") or "")
+    texto = str(rec.get("preview") or "")
     if not (carpeta_equipo and nombre):
         return None
-    cuando = _dt((rec or {}).get("documentada_en") or (rec or {}).get("cerrada_en") or "") or ahora or datetime.now()
-    if est != estados.EXITOSA:                    # solo se guardan las EXITOSAS (si antes lo fue, se quita)
-        _quitar_del_dia(carpeta_equipo, nombre, rec or {}, cuando)
+    padre = os.path.dirname(carpeta_general(carpeta_equipo))
+    if not os.path.isdir(padre):                    # la carpeta de Jonatan no esta en este PC: no se inventa
+        return None
+    destino = archivo_general(carpeta_equipo, nombre, rec)
+    if est != estados.EXITOSA:
+        try:
+            os.remove(destino)
+        except OSError:
+            pass
         return None
     if not texto.strip():
         return None
-    try:
-        ordenar_existentes(carpeta_equipo)        # lo de la version anterior (carpetas por PEM) pasa a SOLICITUDES
-    except OSError:
-        pass
-    return _guardar_en_dia(carpeta_equipo, nombre, rec, est, texto, cuando)
+    os.makedirs(os.path.dirname(destino), exist_ok=True)
+    with open(destino, "w", encoding="utf-8-sig", newline="\r\n") as f:
+        f.write(texto.replace("\r\n", "\n"))
+    return destino
 
 
 # ---------------------------------------------------------------------------------------------- leer / resumen

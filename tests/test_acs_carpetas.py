@@ -70,78 +70,44 @@ class PruebasVentana(unittest.TestCase):
         self.assertEqual(P.reporte_falla(SOLICITUD, "No se pudo identificar la IP del Capa 3"), DATOS)
 
 
-class PruebasCarpetasPorResultado(unittest.TestCase):
+class PruebasIPFijaGeneral(unittest.TestCase):
     def setUp(self):
-        self.c = tempfile.mkdtemp()
+        self.jonatan = tempfile.mkdtemp()                      # DOCUMENTACIONES_IPFIJA
+        self.c = os.path.join(self.jonatan, "AUTOMATISMO 2026")  # carpeta del equipo
+        os.makedirs(self.c)
         self.rec = {"id": "65164", "rr": "2637758", "resultado": "Exitosa", "preview": "PLANTILLA\nIP: 1.2.3.4\n",
                     "documentada_en": "2026-11-20T10:00:00"}
 
-    def test_una_sola_carpeta(self):
+    def general(self, *f):
+        return os.path.join(self.jonatan, "IP FIJA GENERAL", *f)
+
+    def test_exitosa_directo_sin_subcarpetas(self):
         r = reportes.guardar_plantilla(self.c, "Danner Arias", self.rec)
-        self.assertEqual(r, self.dia("65164_2637758 - Exitosa - Danner Arias.txt"))
-        self.assertEqual(os.listdir(os.path.join(self.c, "reportes")), ["SOLICITUDES"],
-                         "ya no se crean carpetas por PEM con Exitosas / No exitosas / Escalamiento")
+        self.assertEqual(r, self.general("65164_2637758 - Danner Arias.txt"))
+        self.assertEqual(os.listdir(self.general()), ["65164_2637758 - Danner Arias.txt"])
+        with open(r, encoding="utf-8-sig") as f:
+            self.assertEqual(f.read(), "PLANTILLA\nIP: 1.2.3.4\n")
+        self.assertEqual(sorted(os.listdir(self.c)), [], "nada en la carpeta del equipo (ni SOLICITUDES)")
+
+    def test_todos_los_pem_en_la_misma(self):
+        reportes.guardar_plantilla(self.c, "Danner Arias", self.rec)
+        reportes.guardar_plantilla(self.c, "Juan Gutierrez", dict(self.rec, id="65170", rr="111"))
+        self.assertEqual(sorted(os.listdir(self.general())), ["65164_2637758 - Danner Arias.txt",
+                                                              "65170_111 - Juan Gutierrez.txt"])
 
     def test_no_exitosa_y_escalamiento_no_se_guardan(self):
         for est in ("No exitosa", "Escalamiento"):
-            rec = dict(self.rec, id="1" + est[0], resultado=est, documentada_en="", cerrada_en="2026-11-20T11:00:00")
-            self.assertIsNone(reportes.guardar_plantilla(self.c, "Danner Arias", rec))
-        self.assertFalse(os.path.exists(self.dia()) and os.listdir(self.dia()))
+            self.assertIsNone(reportes.guardar_plantilla(self.c, "Danner Arias", dict(self.rec, resultado=est)))
+        self.assertFalse(os.path.exists(self.general()))
 
-    def test_mueve_las_carpetas_por_pem_de_antes(self):
-        viejo = os.path.join(self.c, "reportes", "Danner Arias", "Exitosas", "2026-11")
-        os.makedirs(viejo)
-        with open(os.path.join(viejo, "65000_1.txt"), "w", encoding="utf-8") as f:
-            f.write("X")
-        t = datetime(2026, 11, 20, 9, 0).timestamp()
-        os.utime(os.path.join(viejo, "65000_1.txt"), (t, t))
-        reportes.guardar_plantilla(self.c, "Danner Arias", self.rec)
-        self.assertEqual(sorted(os.listdir(self.dia())), ["65000_1 - Exitosa - Danner Arias.txt",
-                                                          "65164_2637758 - Exitosa - Danner Arias.txt"])
-        self.assertFalse(os.path.exists(os.path.join(self.c, "reportes", "Danner Arias", "Exitosas")),
-                         "la carpeta vieja se quita")
-
-    def test_sin_resultado_o_sin_carpeta_no_guarda(self):
-        self.assertIsNone(reportes.guardar_plantilla(self.c, "Danner Arias", dict(self.rec, resultado="")))
-        self.assertIsNone(reportes.guardar_plantilla("", "Danner Arias", self.rec))
-
-    def dia(self, *f):
-        return os.path.join(self.c, "reportes", "SOLICITUDES", "11 Noviembre 2026", "20", *f)
-
-    def test_solicitudes_por_mes_y_dia(self):
-        reportes.guardar_plantilla(self.c, "Danner Arias", self.rec)
-        self.assertEqual(os.listdir(self.dia()), ["65164_2637758 - Exitosa - Danner Arias.txt"])
-        with open(self.dia("65164_2637758 - Exitosa - Danner Arias.txt"), encoding="utf-8-sig") as f:
-            self.assertEqual(f.read(), "PLANTILLA\nIP: 1.2.3.4\n")
-
-    def test_diciembre_crea_su_carpeta(self):
-        reportes.guardar_plantilla(self.c, "Danner Arias", dict(self.rec, documentada_en="2026-12-01T08:30:00"))
-        self.assertTrue(os.path.isfile(os.path.join(self.c, "reportes", "SOLICITUDES", "12 Diciembre 2026", "01",
-                                                    "65164_2637758 - Exitosa - Danner Arias.txt")))
-
-    def test_cambio_de_resultado_en_el_dia(self):
+    def test_si_deja_de_ser_exitosa_se_quita(self):
         reportes.guardar_plantilla(self.c, "Danner Arias", self.rec)
         reportes.guardar_plantilla(self.c, "Danner Arias", dict(self.rec, resultado="Escalamiento"))
-        self.assertEqual(os.listdir(self.dia()), [], "si deja de ser exitosa, se quita de SOLICITUDES")
+        self.assertEqual(os.listdir(self.general()), [])
 
-    def test_varios_pem_el_mismo_dia(self):
-        reportes.guardar_plantilla(self.c, "Danner Arias", self.rec)
-        reportes.guardar_plantilla(self.c, "Juan Gutierrez", dict(self.rec, id="65170", rr="111"))
-        self.assertEqual(sorted(os.listdir(self.dia())), ["65164_2637758 - Exitosa - Danner Arias.txt",
-                                                          "65170_111 - Exitosa - Juan Gutierrez.txt"])
-
-    def test_ordenar_las_que_ya_habia(self):
-        viejo = os.path.join(self.c, "reportes", "Juan Gutierrez", "No exitosas", "2026-11")
-        os.makedirs(viejo)
-        ruta = os.path.join(viejo, "65001_9.txt")
-        with open(ruta, "w", encoding="utf-8") as f:
-            f.write("X")
-        t = datetime(2026, 11, 19, 15, 0).timestamp()
-        os.utime(ruta, (t, t))
-        self.assertEqual(reportes.ordenar_existentes(self.c), 1)
-        self.assertTrue(os.path.isfile(os.path.join(self.c, "reportes", "SOLICITUDES", "11 Noviembre 2026", "19",
-                                                    "65001_9 - No exitosa - Juan Gutierrez.txt")))
-        self.assertEqual(reportes.ordenar_existentes(self.c), 0, "no repite")
+    def test_sin_la_carpeta_de_jonatan_no_inventa(self):
+        self.assertIsNone(reportes.guardar_plantilla(os.path.join(self.jonatan, "no", "existe"), "D", self.rec))
+        self.assertIsNone(reportes.guardar_plantilla("", "D", self.rec))
 
     def test_no_confunde_los_reportes(self):
         reportes.guardar_plantilla(self.c, "Danner Arias", self.rec)
