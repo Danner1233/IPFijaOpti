@@ -659,12 +659,12 @@ class PanelEquipo(tk.Frame):
                     ("%d h %02d min" % divmod(f["en_linea_hoy_min"], 60)) if f["en_linea_hoy_min"] else "—"))
             disp = cuenta.get("disponible", 0) + cuenta.get("cierre", 0) + cuenta.get("extra", 0)
             self.lbl.config(text="%d en proceso · %d disponible(s) · %d en pausa · %d ausente(s) · %d fuera de turno · "
-                                 "%d desconectado(s) · se actualiza cada 30 s" % (
+                                 "%d desconectado(s) · se actualiza cada 5 s" % (
                                      cuenta.get("en_proceso", 0), disp, cuenta.get("pausa", 0),
                                      cuenta.get("ausente", 0), cuenta.get("fuera_turno", 0),
                                      cuenta.get("desconectado", 0))
                             if filas else "Nadie ha publicado su estado todavía en esa carpeta.", fg=P.C["mut"])
-        self._tarea = self.after(30000, self.refrescar)
+        self._tarea = self.after(5000, self.refrescar)
 
 
 # ======================================================================================= ADMIN
