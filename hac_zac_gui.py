@@ -172,7 +172,9 @@ class App(tk.Tk):
         panel.configurar(C, FONT, self._boton)
         self.v_form = self._vista_form()
         self.v_run = self._vista_run()
-        self.v_res = panel.PanelPlantilla(self.cont, self.sv, al_cambiar=lambda: self.v_hist.refrescar())
+        # al documentar / cerrar una solicitud: historial al dia y el equipo lo ve de una
+        self.v_res = panel.PanelPlantilla(self.cont, self.sv, al_cambiar=lambda: (
+            self.v_hist.refrescar(), None if self.demo else self._publicar_presencia()))
         self.v_hist = panel.PanelHistorial(self.cont, self.sv, self._abrir_solicitud)
         self.v_ips = panel.PanelIPs(self.cont, self.sv)
         self.v_aj = panel.PanelAjustes(self.cont, self.sv)
@@ -1184,6 +1186,8 @@ class App(tk.Tk):
         if fase in FINALES:
             self.seq_final = e.get("seq")
             self.run_vivo = False
+            if not self.demo:                       # termino: el equipo lo ve de una (no al minuto)
+                self.after(800, self._publicar_presencia)
         if fase == "esperando":
             perdido = final_perdido(e, getattr(self, "run_vivo", False), getattr(self, "seq_final", None),
                                     len(self.pasos_widgets))
@@ -1191,6 +1195,8 @@ class App(tk.Tk):
                 self._aplicar(perdido)
             return
         if fase in ("corriendo", "pregunta"):
+            if not getattr(self, "run_vivo", False) and not self.demo:
+                self.after(200, self._publicar_presencia)   # empezo: el equipo lo ve de una
             self.run_vivo = True
         if not self.corriendo and fase in ("corriendo", "pregunta"):
             self.corriendo = True
