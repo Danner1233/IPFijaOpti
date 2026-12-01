@@ -1,7 +1,12 @@
 # -*- coding: utf-8 -*-
 """Registro y reporte del equipo en la carpeta compartida (OneDrive), para abrir en Excel.
 
-<carpeta_equipo>/reportes/<PEM>/<AAAA-MM>/Solicitudes.csv · Pausas.csv · Conexion.csv · Horas extra.csv
+<carpeta_equipo>/reportes/<PEM>/<AAAA-MM>/Solicitudes.csv · Pausas.csv · Conexion.csv · Horas extra.csv ·
+                                         Demoras del PEM.csv
+<carpeta_equipo>/reportes/<PEM>/Justificantes/<solicitud>_<RR>/Justificante.txt + fotos
+
+* Demoras del PEM: cada cuenta que supero el tiempo y se justifico con "Demora por parte del PEM".
+* Justificantes: cada cuenta que supero el tiempo y se justifico con fotos u observacion (causa externa).
 
 * Una carpeta POR PEM (y dentro una por mes): cada PC solo escribe la suya, asi OneDrive no crea copias en
   conflicto. Los archivos del formato anterior (todos sueltos en reportes/) se mueven solos (migrar).
@@ -26,6 +31,8 @@ COLUMNAS = {
                     "Registro"),
     "horas_extra": ("PEM", "Fecha", "Turno", "Fin del turno", "Inicio", "Fin", "Minutos", "Tipo", "Motivo",
                     "Cómo terminó"),
+    "demoras_pem": ("PEM", "Fecha", "Solicitud", "Cuenta RR", "Red", "Asignada", "Cerrada", "Minutos", "Límite",
+                    "Resultado", "Error del PEM"),
 }
 ESTADOS = {"en_linea": "Activo", "ausente": "Ausente", "pausa": "En pausa"}
 REANUDO, SE_CUMPLIO = "Reanudó", "Se cumplió el tiempo"
@@ -66,7 +73,7 @@ def carpeta(carpeta_equipo):
 
 # reportes/<PEM>/<AAAA-MM>/<Archivo>.csv  (una carpeta por PEM y dentro una por mes)
 ARCHIVOS = {"solicitudes": "Solicitudes.csv", "pausas": "Pausas.csv", "conexion": "Conexion.csv",
-            "horas_extra": "Horas extra.csv"}
+            "horas_extra": "Horas extra.csv", "demoras_pem": "Demoras del PEM.csv"}
 
 
 def carpeta_pem(nombre):
@@ -247,7 +254,98 @@ def registrar_solicitud(carpeta_equipo, nombre, rec, sol_cola=None, ahora=None):
                  str(rec.get("observacion") or "").split()), justificacion(rec.get("demora")), registro])
     rec["reporte_firma"] = firma
     rec.pop("soporte_activo", None)
+    if registro != "Corrección" and m["excedido"] and rec.get("demora"):
+        try:
+            registrar_demora(carpeta_equipo, nombre, rec, m, cierre)
+        except Exception:
+            from . import log
+            log.obtener("reportes").exception("no se pudo registrar la demora")
     return registro
+
+
+# ---------------------------------------------------------------------------------------------- demoras
+JUSTIFICANTES = "Justificantes"
+JUSTIFICANTE_TXT = "Justificante.txt"
+
+
+def error_pem(j):
+    """Lo que se anota en 'Error del PEM': la observacion si la escribio; si no, 'Demora por parte del PEM'."""
+    from . import tiempos
+    return str((j or {}).get("observacion") or "").strip() or tiempos.DEMORA_PEM
+
+
+def registrar_demora(carpeta_equipo, nombre, rec, m, cierre):
+    """Cuenta que supero el tiempo: 'Demora por parte del PEM' -> fila en Demoras del PEM.csv; fotos u
+    observacion (causa externa) -> carpeta Justificantes/<solicitud>_<RR> con el justificante y las fotos.
+    Devuelve 'demora_pem', 'justificante' o None."""
+    j = rec.get("demora") or {}
+    ini = m["inicio"]
+    if j.get("tipo") == "pem":
+        agregar(carpeta_equipo, "demoras_pem", nombre, cierre, [
+            nombre, fecha(cierre), rec.get("id") or rec.get("key") or "", rec.get("rr", ""), m["red"],
+            hora(ini) if ini else "", hora(cierre), minutos(ini, cierre) if ini else "", m["limite"],
+            rec.get("resultado", ""), error_pem(j)])
+        return "demora_pem"
+    datos = {"nombre": nombre, "solicitud": str(rec.get("id") or rec.get("key") or ""), "rr": str(rec.get("rr") or ""),
+             "red": m["red"], "limite": m["limite"], "asignada": ini.isoformat(timespec="seconds") if ini else "",
+             "cerrada": cierre.isoformat(timespec="seconds"), "resultado": rec.get("resultado", ""),
+             "observacion": str(j.get("observacion") or "").strip(), "fotos": [f for f in (j.get("fotos") or []) if f]}
+    guardar_justificante(carpeta_equipo, datos)
+    return "justificante"
+
+
+def carpeta_justificante(carpeta_equipo, nombre, solicitud, rr):
+    sub = _nombre_archivo({"id": solicitud, "rr": rr})[:-4]
+    return os.path.join(carpeta(carpeta_equipo), carpeta_pem(nombre), JUSTIFICANTES, sub)
+
+
+def _texto_justificante(d):
+    ini, fin = _dt(d.get("asignada")), _dt(d.get("cerrada"))
+    lineas = ["JUSTIFICANTE DE DEMORA", "",
+              "PEM: %s" % d["nombre"],
+              "Solicitud: %s" % d["solicitud"],
+              "Cuenta RR: %s" % d["rr"],
+              "Red: %s (límite %s min)" % (d["red"], d["limite"]),
+              "Asignada: %s" % ("%s %s" % (fecha(ini), hora(ini)) if ini else "—"),
+              "Cerrada: %s" % ("%s %s" % (fecha(fin), hora(fin)) if fin else "—"),
+              "Minutos: %s" % (minutos(ini, fin) if ini and fin else "—"),
+              "Resultado: %s" % (d.get("resultado") or "—"), "",
+              "Observación:", d.get("observacion") or "(sin observación)", "",
+              "Fotos: %d" % len(d.get("fotos") or [])]
+    return "\n".join(lineas) + "\n"
+
+
+def _escribir_justificante(carpeta_equipo, d):
+    import shutil
+    destino = carpeta_justificante(carpeta_equipo, d["nombre"], d["solicitud"], d["rr"])
+    os.makedirs(destino, exist_ok=True)
+    for n, foto in enumerate(d.get("fotos") or [], 1):
+        if os.path.isfile(foto):
+            ext = os.path.splitext(foto)[1].lower() or ".jpg"
+            shutil.copy2(foto, os.path.join(destino, "foto_%d%s" % (n, ext)))
+    with open(os.path.join(destino, JUSTIFICANTE_TXT), "w", encoding="utf-8") as f:
+        f.write(_texto_justificante(d))
+    return destino
+
+
+def guardar_justificante(carpeta_equipo, datos):
+    """Deja el justificante en la carpeta del PEM. Si no hay carpeta o falla, queda local y se reintenta en la
+    siguiente cuenta (justificantes_pendientes.json). Devuelve la carpeta o None si quedo pendiente."""
+    from . import cola
+    pend = cola._leer("justificantes_pendientes.json", []) + ([datos] if datos else [])
+    if not carpeta_equipo:
+        cola._escribir("justificantes_pendientes.json", pend[-500:])
+        return None
+    quedan, hecho = [], None
+    for d in pend:
+        try:
+            ruta = _escribir_justificante(carpeta_equipo, d)
+            if d is datos:
+                hecho = ruta
+        except OSError:
+            quedan.append(d)
+    cola._escribir("justificantes_pendientes.json", quedan[-500:])
+    return hecho
 
 
 # ---------------------------------------------------------------------------------------------- plantillas cerradas

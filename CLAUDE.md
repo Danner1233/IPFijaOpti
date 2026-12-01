@@ -154,3 +154,7 @@ Agente de IA que responde a técnicos (y luego por WhatsApp): lee el estado de l
 - Plantillas cerradas (SOLO Exitosas): directo en `<DOCUMENTACIONES_IPFIJA>/IP FIJA GENERAL/<solicitud>_<RR> - <PEM>.txt`,
   sin subcarpetas, para todo el equipo (`reportes.carpeta_general` = junto a la carpeta del equipo; no se crea si la
   carpeta de Jonatan no está en el PC). `SOLICITUDES` ya no se usa. Prueba: test_acs_carpetas.PruebasIPFijaGeneral.
+- Demoras en la carpeta del PEM (`reportes.registrar_demora`, desde `registrar_solicitud` si superó el tiempo y no
+  es Corrección): «Demora por parte del PEM» → `reportes/<PEM>/<AAAA-MM>/Demoras del PEM.csv` (solicitud, RR, error
+  del PEM); fotos u observación → `reportes/<PEM>/Justificantes/<solicitud>_<RR>/` (Justificante.txt + fotos;
+  sin carpeta queda en `justificantes_pendientes.json` y se reintenta). Prueba: test_registros_demora.
