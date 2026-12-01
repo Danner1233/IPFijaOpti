@@ -54,6 +54,12 @@ def normalizar(texto: str) -> str:
     return NO_EXITOSA
 
 
+def se_guarda(resultado: str) -> bool:
+    """Si la plantilla se guarda en .txt: No exitosa y Escalamiento NO (la de Escalamiento se sigue viendo en la
+    app y en el historial). Sin resultado todavia: si (puede terminar Exitosa)."""
+    return normalizar(resultado) not in (NO_EXITOSA, ESCALAMIENTO)
+
+
 def resultado(intentos: list) -> str:
     """'' si todavia no hay ningun intento."""
     if not intentos:

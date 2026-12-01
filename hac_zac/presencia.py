@@ -152,7 +152,7 @@ def texto_pausa(pausa):
 
 
 def publicar(carpeta_equipo, nombre, ultima_actividad, ocupado, ahora=None, pausa=None, caso="", extra=None,
-             descanso=None):
+             descanso=None, tiempo=None):
     """Escribe mi estado y suma mis minutos en linea de hoy. Devuelve el registro escrito.
     Si hay dos ventanas abiertas en este PC (script y centro de control), se toma la actividad mas reciente y el
     tiempo no se cuenta doble (se suma desde el ultimo 'tick' guardado, no por ventana)."""
@@ -176,6 +176,8 @@ def publicar(carpeta_equipo, nombre, ultima_actividad, ocupado, ahora=None, paus
            "tick": _iso(ahora), "actualizado": _iso(ahora), "en_linea_hoy_s": int(segundos)}
     if caso:
         reg["caso"] = str(caso)                 # solicitud en proceso (para que el equipo vea quien trabaja)
+        if isinstance(tiempo, dict) and tiempo.get("desde"):    # desde cuando corre y su limite (alerta al admin)
+            reg["tiempo"] = {k: tiempo.get(k, "") for k in ("desde", "limite", "red")}
     pausa = pausa_vigente(pausa, ahora)
     if pausa:
         reg["pausa"] = {"hasta": pausa.get("hasta", ""), "razon": pausa.get("razon", "")}
@@ -221,6 +223,7 @@ def equipo(carpeta_equipo, ahora=None):
                     "actualizado": r.get("actualizado") or "",
                     "en_linea_hoy_min": int((r.get("en_linea_hoy_s") or 0) / 60) if hoy else 0,
                     "pausa": pausa, "caso": r.get("caso") or "", "extra": extra,
+                    "tiempo": r.get("tiempo") if r.get("caso") and isinstance(r.get("tiempo"), dict) else None,
                     "descanso": r.get("descanso") if isinstance(r.get("descanso"), dict) else None})
     # Una fila por persona: si hay copias en conflicto de OneDrive, vale la MAS RECIENTE.
     unico = {}
@@ -230,6 +233,39 @@ def equipo(carpeta_equipo, ahora=None):
             unico[k] = x
     orden = {"en_linea": 0, "pausa": 1, "ausente": 2, "desconectado": 3}
     return sorted(unico.values(), key=lambda x: (orden.get(x["estado"], 3), x["nombre"].lower()))
+
+
+def demora(fila, ahora=None):
+    """Tiempo de la solicitud en proceso: {'minutos','limite','red','excedido','texto'} o None si no hay dato.
+    El reloj corre desde la asignacion (lo publica la app del PEM), asi el admin lo ve aunque no le llegue nada."""
+    t = (fila or {}).get("tiempo")
+    if not (fila or {}).get("caso") or not isinstance(t, dict):
+        return None
+    ini = _dt(t.get("desde"))
+    try:
+        lim = int(t.get("limite") or 0)
+    except (TypeError, ValueError):
+        lim = 0
+    if not ini or not lim:
+        return None
+    m = max(0.0, ((ahora or datetime.now()) - ini).total_seconds() / 60.0)
+    exc = m > lim
+    return {"minutos": m, "limite": lim, "red": t.get("red") or "", "excedido": exc,
+            "texto": "%d/%d min%s" % (int(m), lim, " ⚠" if exc else "")}
+
+
+def nuevas_demoras(filas, avisadas, ahora=None):
+    """Para la alerta del admin: los PEM que superaron el tiempo con su solicitud y aun no se avisaron.
+    `avisadas` = set de (nombre, caso) ya alertados (se actualiza). Devuelve [(nombre, caso, demora())]."""
+    out = []
+    for f in filas or []:
+        if f.get("estado") == "desconectado":
+            continue
+        d = demora(f, ahora)
+        if d and d["excedido"] and (f["nombre"], f["caso"]) not in avisadas:
+            avisadas.add((f["nombre"], f["caso"]))
+            out.append((f["nombre"], f["caso"], d))
+    return out
 
 
 def hace(iso, ahora=None):
@@ -250,7 +286,7 @@ def hace(iso, ahora=None):
 ETIQUETA = {"en_linea": "● Activo", "ausente": "◐ Ausente", "desconectado": "○ Desconectado", "pausa": "⏸ En pausa"}
 
 
-def situacion(estado, caso="", pausa=None, turno=None, extra=None):
+def situacion(estado, caso="", pausa=None, turno=None, extra=None, tiempo=None):
     """Lo que se muestra del PEM en Equipo/Admin: (clave, texto).
     en_proceso / disponible (activo con o sin solicitud), cierre (ultimo minuto del turno: ya no recibe),
     extra (horas extra voluntarias: recibe), fuera_turno, pausa, ausente, desconectado.
@@ -262,6 +298,8 @@ def situacion(estado, caso="", pausa=None, turno=None, extra=None):
     if estado == "ausente":
         return "ausente", ETIQUETA["ausente"] + (" · con la %s" % caso if caso else "")
     if caso:
+        if tiempo:                              # demora(): '⏱ 18/15 min ⚠' junto a la solicitud
+            caso = "%s · ⏱ %s" % (caso, tiempo["texto"])
         if extra:
             return "en_proceso", "● En proceso · %s · horas extra" % caso
         if turno in ("antes", "fuera"):

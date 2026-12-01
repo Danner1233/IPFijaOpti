@@ -618,6 +618,7 @@ class PanelEquipo(tk.Frame):
         self.t.tag_configure("ausente", foreground=P.C["warn"])
         self.t.tag_configure("pausa", foreground=P.C["warn"])
         self.t.tag_configure("desconectado", foreground=P.C["mut"])
+        self.t.tag_configure("demora", foreground=P.C["err"])      # superó el tiempo con su solicitud
         self.lbl = tk.Label(self, text="", bg=P.C["bg"], fg=P.C["mut"], font=(P.FONT, 9), anchor="w",
                             justify="left")
         self.lbl.pack(fill="x")
@@ -649,12 +650,15 @@ class PanelEquipo(tk.Frame):
             for f in filas:
                 fr = franjas.get(cola._plano(f["nombre"]), "")
                 vistas.append((presencia.situacion(f["estado"], f.get("caso"), f.get("pausa"), turnos.situacion(fr),
-                                                   f.get("extra")), fr, f))
+                                                   f.get("extra"), presencia.demora(f)), fr, f))
             vistas.sort(key=lambda x: (orden.get(x[0][0], 9), x[2]["nombre"].lower()))
             cuenta = {}
             for (clave, texto), fr, f in vistas:
                 cuenta[clave] = cuenta.get(clave, 0) + 1
-                self.t.insert("", "end", tags=(clave,), values=(
+                d = presencia.demora(f) if clave == "en_proceso" else None
+                if d and d["excedido"]:
+                    cuenta["demora"] = cuenta.get("demora", 0) + 1
+                self.t.insert("", "end", tags=("demora" if d and d["excedido"] else clave,), values=(
                     f["nombre"], texto, turnos.texto(fr) or "—", presencia.hace(f["ultima_actividad"]),
                     ("%d h %02d min" % divmod(f["en_linea_hoy_min"], 60)) if f["en_linea_hoy_min"] else "—"))
             disp = cuenta.get("disponible", 0) + cuenta.get("cierre", 0) + cuenta.get("extra", 0)
@@ -662,7 +666,8 @@ class PanelEquipo(tk.Frame):
                                  "%d desconectado(s) · se actualiza cada 5 s" % (
                                      cuenta.get("en_proceso", 0), disp, cuenta.get("pausa", 0),
                                      cuenta.get("ausente", 0), cuenta.get("fuera_turno", 0),
-                                     cuenta.get("desconectado", 0))
+                                     cuenta.get("desconectado", 0)) +
+                            ("  ·  ⚠ %d pasado(s) del tiempo" % cuenta["demora"] if cuenta.get("demora") else "")
                             if filas else "Nadie ha publicado su estado todavía en esa carpeta.", fg=P.C["mut"])
         self._tarea = self.after(5000, self.refrescar)
 
@@ -697,8 +702,10 @@ class PanelAdmin(tk.Frame):
         P.BOTON(fr, "Reasignar solicitud…", self._reasignar, False, 20).pack(side="left", padx=(12, 0))
         m, self.t = P._tabla(self, self.COLS, (230, 90, 90, 150, 250, 110), alto=9)
         m.pack(fill="x", pady=8)
-        for tag, color in (("on", P.C["ok"]), ("off", P.C["mut"]), ("lejos", P.C["warn"]), ("huerfana", P.C["err"])):
+        for tag, color in (("on", P.C["ok"]), ("off", P.C["mut"]), ("lejos", P.C["warn"]), ("huerfana", P.C["err"]),
+                           ("demora", P.C["err"])):
             self.t.tag_configure(tag, foreground=color)
+        self._avisadas = set()                  # (PEM, solicitud) ya alertados por superar el tiempo
         self.t.bind("<Double-1>", lambda e: self._alternar())
         card = tk.Frame(self, bg=P.C["card"], highlightbackground=P.C["line"], highlightcolor=P.C["line"],
                         highlightthickness=1)
@@ -760,7 +767,7 @@ class PanelAdmin(tk.Frame):
         for i in self.t.get_children():
             self.t.delete(i)
         roster = reparto_equipo.roster(carpeta)
-        self._casos, listos, huerfanas = {}, [], []
+        self._casos, listos, huerfanas, demorados = {}, [], [], []
         for p in roster:
             fila = filas_eq.get(cola._plano(p["nombre"])) or {}
             est = fila.get("estado", "")
@@ -775,7 +782,10 @@ class PanelAdmin(tk.Frame):
             if not carpeta:
                 en_app = "— (sin carpeta)"
             elif fila:
-                en_app = presencia.situacion(est, caso, fila.get("pausa"), sit_t, fila.get("extra"))[1]
+                dem = presencia.demora(fila) if est != "desconectado" else None
+                if dem and dem["excedido"]:
+                    demorados.append("%s (%s · %s)" % (p["nombre"], caso, dem["texto"]))
+                en_app = presencia.situacion(est, caso, fila.get("pausa"), sit_t, fila.get("extra"), dem)[1]
                 if huerfana:
                     en_app = "⚠ " + en_app + " · reasignar"
             else:
@@ -786,6 +796,10 @@ class PanelAdmin(tk.Frame):
             if puede:
                 listos.append(p["nombre"])
             tag = "huerfana" if huerfana else ("off" if not p.get("activo") else ("on" if puede else "lejos"))
+            if carpeta and fila and tag != "huerfana":
+                d2 = presencia.demora(fila) if est != "desconectado" else None
+                if d2 and d2["excedido"]:
+                    tag = "demora"
             hoy = turnos.texto(p.get("franja")) or "—"
             if sit_t in ("antes", "fuera"):
                 hoy += " · fuera"
@@ -802,8 +816,30 @@ class PanelAdmin(tk.Frame):
             msg += "  ⚠ Con solicitud abierta y desconectado: %s. Selecciónelo y pulse «Reasignar»." \
                    % ", ".join(huerfanas)
             color = P.C["err"]
+        if demorados:
+            msg += "  ⚠ Pasados del tiempo: %s." % ", ".join(demorados)
+            color = P.C["err"]
         self.lbl.config(text=msg, fg=color)
+        self._alertar_demoras(list(filas_eq.values()))
         self._tarea = self.after(30000, self.refrescar)
+
+    def _alertar_demoras(self, filas):
+        """Solo con el rol de admin: suena y avisa UNA vez por solicitud cuando un PEM supera el tiempo
+        (Claro 15 min / neutras 30 min desde la asignación)."""
+        from . import presencia
+        if not self.sv.ajustes.get("rol_admin"):
+            return
+        nuevas = presencia.nuevas_demoras(filas, self._avisadas)
+        if not nuevas:
+            return
+        try:
+            self.bell()
+            messagebox.showwarning("Cuenta demorada", "\n".join(
+                "%s lleva %d min con la solicitud %s (red %s, límite %d min)." % (
+                    n, int(d["minutos"]), c, d["red"] or "—", d["limite"]) for n, c, d in nuevas) +
+                "\n\nRevise en Equipo o Admin si necesita apoyo.", parent=self.winfo_toplevel())
+        except Exception:
+            pass
 
     def _estado_reparto(self, carpeta, roster, listos):
         yo = self.sv.ajustes.get("pem_nombre", "")

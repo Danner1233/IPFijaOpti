@@ -18,10 +18,13 @@ from .rutas import data_dir
 
 def plantilla_guardada(d: dict) -> Optional[bool]:
     """True si la plantilla de la solicitud esta en su .txt tal como se ve; False si no; None si aun no hay
-    plantilla (nada que guardar)."""
+    plantilla o es No exitosa / Escalamiento (nada que guardar)."""
     texto = d.get("preview") or ""
     if not str(texto).strip():
         return None
+    from .estados import se_guarda
+    if not se_guarda(d.get("resultado")):
+        return None                 # No exitosa / Escalamiento: no se guardan en .txt
     from .plantilla import esta_guardada
     return esta_guardada(texto, d.get("archivo"))
 

@@ -624,6 +624,10 @@ class PanelPlantilla(tk.Frame):
         """Guarda el .txt. Devuelve True si quedo guardado."""
         if not self.rec:
             return False
+        if not estados.se_guarda(self.rec.get("resultado")):
+            messagebox.showinfo("Guardar .txt", "Las No exitosas y los Escalamientos no se guardan en .txt.\n\n"
+                                "La plantilla sigue aquí y en el Historial.", parent=self)
+            return False
         try:
             ruta = self.sv.guardar_txt(self.rec["key"], self._texto(), nombre)
         except Exception as e:
@@ -634,8 +638,11 @@ class PanelPlantilla(tk.Frame):
         return True
 
     def sin_guardar(self):
-        """True si hay una plantilla abierta cuyo .txt no existe o no tiene lo que se ve en pantalla."""
+        """True si hay una plantilla abierta cuyo .txt no existe o no tiene lo que se ve en pantalla.
+        No exitosa y Escalamiento no se guardan en .txt: nunca cuentan como «sin guardar»."""
         if not self.rec:
+            return False
+        if not estados.se_guarda(self.rec.get("resultado")):
             return False
         try:
             from .plantilla import esta_guardada
@@ -748,10 +755,26 @@ class PanelPlantilla(tk.Frame):
             return
         webbrowser.open(caso[1])
         n = simpledialog.askstring("Número de caso", "Número del %s generado:" % caso[0], parent=self)
-        if n and self.rec.get("archivo"):
+        if not n or not n.strip():
+            return
+        hecho = []
+        if self.rec.get("archivo"):
             from .plantilla import agregar_caso
-            agregar_caso(self.rec["archivo"], n)
-            self.lbl_est.config(text="Caso %s agregado al .txt" % n.strip())
+            try:
+                agregar_caso(self.rec["archivo"], n)
+                hecho.append("agregado al .txt")
+            except OSError:
+                pass
+        # registro compartido de TCO/INCLA pendientes (pestaña Bridges, para todo el equipo)
+        from . import bridges
+        try:
+            quien = (self.sv.ajustes.get("pem_nombre") or "").strip() or "—"
+            bridges.registrar((self.sv.ajustes.get("carpeta_equipo") or "").strip(),
+                              bridges.datos_de_solicitud(self.rec, self.sv.datos_plantilla(self.rec), n, quien))
+            hecho.append("registrado como pendiente en Bridges")
+        except (ValueError, OSError) as e:
+            messagebox.showwarning("Caso bridge", "No se pudo registrar el caso en Bridges:\n\n%s" % e, parent=self)
+        self.lbl_est.config(text="Caso %s %s." % (n.strip(), " y ".join(hecho) if hecho else "sin registrar"))
 
     def _documentar(self):
         """Primero el resultado. Exitosa -> Microsoft Forms (y luego SharePoint). No exitosa / Escalamiento -> NO se

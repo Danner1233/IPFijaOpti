@@ -158,3 +158,12 @@ Agente de IA que responde a técnicos (y luego por WhatsApp): lee el estado de l
   es Corrección): «Demora por parte del PEM» → `reportes/<PEM>/<AAAA-MM>/Demoras del PEM.csv` (solicitud, RR, error
   del PEM); fotos u observación → `reportes/<PEM>/Justificantes/<solicitud>_<RR>/` (Justificante.txt + fotos;
   sin carpeta queda en `justificantes_pendientes.json` y se reintenta). Prueba: test_registros_demora.
+- No exitosa y Escalamiento NO se guardan en .txt (`estados.se_guarda`): sin pregunta «sin guardar», el Historial no
+  las cuenta y «Guardar .txt» avisa; la plantilla sigue visible en la app/historial.
+- Alerta al admin por cuenta demorada: la app del PEM publica `tiempo` (desde/limite/red) con su caso
+  (`App._tiempo_caso`, `presencia.publicar(tiempo=)`); `presencia.demora`/`nuevas_demoras`; Equipo y Admin en rojo
+  «⏱ 18/15 min ⚠» y, con rol_admin, aviso + sonido una vez por solicitud (`PanelAdmin._alertar_demoras`).
+- Bridges TCO/INCLA (`hac_zac/bridges.py`, pestaña «Bridges» `panel_bridges.PanelBridges`, para todos):
+  «Más ▸ Caso bridge» registra `<carpeta_equipo>/bridges/<TCO|INCLA>_<n>.json` (solicitud, RR, serial, MAC, ONT
+  _BRIDGE, IP bridge, direccionamiento, creado_por); filtro texto/estado/red; «Marcar resuelto» / «Volver a
+  pendiente». Prueba: test_bridges_alerta.

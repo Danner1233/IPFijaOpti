@@ -192,6 +192,8 @@ class App(tk.Tk):
         self.v_equipo = panel_centro.PanelEquipo(self.cont, self.sv)
         from hac_zac import panel_emergencia
         self.v_conting = panel_emergencia.PanelContingencia(self.cont, self.sv, self._nodo_actual)
+        from hac_zac import panel_bridges
+        self.v_bridges = panel_bridges.PanelBridges(self.cont, self.sv)
         self.vista_op = self.v_form
         self._mostrar(self.v_cola if centro else self.v_form)
         if centro or not demo:
@@ -285,7 +287,8 @@ class App(tk.Tk):
                     except Exception:
                         extra = horas_extra.mi_extra()
                     reg = presencia.publicar(carpeta, nombre, ultima, ocupado, pausa=pausa, caso=caso, extra=extra,
-                                             descanso=self.sv.ajustes.get("mi_descanso"))
+                                             descanso=self.sv.ajustes.get("mi_descanso"),
+                                             tiempo=self._tiempo_caso(caso))
                     self._publicado = datetime.now()
                     from hac_zac import reportes
                     reportes.seguir_conexion(carpeta, nombre, "pausa" if pausa else reg["estado"])
@@ -398,6 +401,23 @@ class App(tk.Tk):
                                            nombre=nombre)
         self._publicar_presencia()
         self._pintar_estado(repetir=False)
+
+    def _tiempo_caso(self, caso):
+        """Desde cuando corre mi solicitud en proceso y su limite (15 Claro / 30 neutras), para que el admin vea
+        quien se esta demorando. None si no hay solicitud o no se sabe."""
+        if not caso:
+            return None
+        try:
+            from hac_zac import tiempos
+            sol = cola.solicitud(caso)
+            rec = next((r for r in (getattr(self.v_res, "rec", None), self.rec_actual)
+                        if r and str(r.get("id") or "") == str(caso)), None)
+            m = tiempos.medir(rec or dict((sol or {}).get("datos") or {}), sol)
+            if not m["inicio"]:
+                return None
+            return {"desde": m["inicio"].isoformat(timespec="seconds"), "limite": m["limite"], "red": m["red"]}
+        except Exception:
+            return None
 
     @staticmethod
     def _mi_caso(nombre):
@@ -565,7 +585,8 @@ class App(tk.Tk):
         h2.pack(fill="x", padx=26, pady=(0, 8))
         self.tabs = {}
         self._h2 = h2
-        for nombre in ("Operación", "Cola", "Historial", "Equipo", "Contingencia", "IP Capa 2", "Admin", "Reportes", "Ajustes"):
+        for nombre in ("Operación", "Cola", "Historial", "Equipo", "Bridges", "Contingencia", "IP Capa 2", "Admin", "Reportes",
+                       "Ajustes"):
             t = tk.Label(h2, text=nombre, bg=C["bg"], fg=C["mut"], font=(FONT, 11, "bold"),
                          padx=10, pady=2, cursor="hand2")
             t.bind("<Button-1>", lambda e, n=nombre: self._tab(n))
@@ -631,7 +652,7 @@ class App(tk.Tk):
         """Modo sencillo: Operación, Cola, Historial y Ajustes. Modo avanzado: agrega IP Capa 2 y Admin."""
         avz = self.centro or bool(self.sv.ajustes.get("modo_avanzado", False))
         admin = bool(self.sv.ajustes.get("rol_admin"))
-        sencillas = ("Operación", "Cola", "Historial", "Equipo", "Contingencia", "Ajustes")
+        sencillas = ("Operación", "Cola", "Historial", "Equipo", "Bridges", "Contingencia", "Ajustes")
         for n, t in self.tabs.items():
             t.pack_forget()
             t.grid_forget()
@@ -684,7 +705,7 @@ class App(tk.Tk):
 
     def _mostrar(self, vista):
         for v in (self.v_form, self.v_run, self.v_res, self.v_hist, self.v_ips, self.v_aj, self.v_cola, self.v_admin,
-                  self.v_equipo, self.v_reportes, self.v_conting):
+                  self.v_equipo, self.v_reportes, self.v_conting, self.v_bridges):
             v.pack_forget()
         vista.pack(fill="both", expand=True)
         self.after_idle(self._relayout)
@@ -694,7 +715,7 @@ class App(tk.Tk):
         else:
             activa = {id(self.v_hist): "Historial", id(self.v_aj): "Ajustes", id(self.v_cola): "Cola",
                       id(self.v_admin): "Admin", id(self.v_equipo): "Equipo", id(self.v_reportes): "Reportes",
-                      id(self.v_conting): "Contingencia"}.get(id(vista), "IP Capa 2")
+                      id(self.v_conting): "Contingencia", id(self.v_bridges): "Bridges"}.get(id(vista), "IP Capa 2")
         for n, t in self.tabs.items():
             t.config(fg=C["acc"] if n == activa else C["mut"])
 
@@ -722,6 +743,9 @@ class App(tk.Tk):
         elif nombre == "Contingencia":
             self.v_conting.refrescar()
             self._mostrar(self.v_conting)
+        elif nombre == "Bridges":
+            self.v_bridges.refrescar()
+            self._mostrar(self.v_bridges)
         else:
             self.v_ips.refrescar()
             self._mostrar(self.v_ips)
