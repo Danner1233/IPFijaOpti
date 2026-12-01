@@ -167,3 +167,7 @@ Agente de IA que responde a técnicos (y luego por WhatsApp): lee el estado de l
   «Más ▸ Caso bridge» registra `<carpeta_equipo>/bridges/<TCO|INCLA>_<n>.json` (solicitud, RR, serial, MAC, ONT
   _BRIDGE, IP bridge, direccionamiento, creado_por); filtro texto/estado/red; «Marcar resuelto» / «Volver a
   pendiente». Prueba: test_bridges_alerta.
+- Navegador cerrado o caído: `navegador.sesion_muerta(e)` (invalid session id, no such window…); sp_lector y
+  correo_lector cierran y vuelven a abrir Chrome con su inicio de sesión (`iniciar()`); antes repetían el error
+  cada 6 s para siempre (401 veces en el log). Outlook: `_clic_caja` espera `#loadingScreen` y si sigue tapado
+  da foco por JS. Prueba: test_navegador_reabrir.

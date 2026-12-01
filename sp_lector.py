@@ -440,14 +440,19 @@ def main():
             print(procesar(json.load(f), nombre))
         return
 
-    d = abrir(a.ver)
     import ms_login
     from hac_zac import credenciales
-    cr = credenciales.cargar()
-    from navegador import aplicar_visibilidad
-    if not ms_login.asegurar_sesion(d, url_es_sharepoint, cr.get("ms_usuario", ""), cr.get("ms_clave", ""),
-                                    mostrar=lambda: aplicar_visibilidad(d, "sp", True)):
-        print("No se pudo iniciar sesion en SharePoint en 5 minutos; se intentara en cada ciclo.")
+    from navegador import aplicar_visibilidad, cerrar_sin_error, sesion_muerta
+
+    def iniciar():
+        nav = abrir(a.ver)
+        cr = credenciales.cargar()
+        if not ms_login.asegurar_sesion(nav, url_es_sharepoint, cr.get("ms_usuario", ""), cr.get("ms_clave", ""),
+                                        mostrar=lambda: aplicar_visibilidad(nav, "sp", True)):
+            print("No se pudo iniciar sesion en SharePoint en 5 minutos; se intentara en cada ciclo.")
+        return nav
+
+    d = iniciar()
     recargada = time.time()
     try:
         while True:
@@ -482,6 +487,17 @@ def main():
                 n = procesar(items, nombre)
                 print(time.strftime("%H:%M:%S"), "mis solicitudes nuevas:", n)
             except Exception as e:
+                if sesion_muerta(e):                  # cerraron Chrome o se cayo: abrirlo otra vez
+                    print(time.strftime("%H:%M:%S"), "el navegador se cerro: lo vuelvo a abrir")
+                    _LOG.warning("navegador de SharePoint cerrado (%s): se vuelve a abrir", str(e).splitlines()[0])
+                    cerrar_sin_error(d)
+                    try:
+                        d = iniciar()
+                    except Exception:
+                        _LOG.exception("no se pudo volver a abrir el navegador de SharePoint")
+                        time.sleep(30)
+                    recargada = time.time()
+                    continue
                 print(time.strftime("%H:%M:%S"), "error:", e)
                 _LOG.exception("error en el ciclo del lector")
                 recargada = 0                         # tras un error se recarga ya (p. ej. la sesion vencio)
@@ -495,7 +511,7 @@ def main():
                 recargada = time.time()
             time.sleep(a.cada)
     finally:
-        d.quit()
+        cerrar_sin_error(d)
 
 
 if __name__ == "__main__":

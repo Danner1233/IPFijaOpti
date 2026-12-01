@@ -207,6 +207,28 @@ def barra_de_tareas(driver, ver):
         return False
 
 
+# Textos de Selenium/Chrome cuando el navegador ya no existe (lo cerraron, se cayo o se reinicio el PC).
+MUERTA = ("invalid session id", "no such window", "chrome not reachable", "session deleted",
+          "browser has closed", "target window already closed", "disconnected: not connected to devtools",
+          "cannot connect to chrome", "connection refused", "max retries exceeded", "no such session")
+
+
+def sesion_muerta(e):
+    """True si el error dice que el navegador ya no existe: hay que abrirlo de nuevo (seguir usandolo solo repite
+    el mismo error en cada vuelta)."""
+    if type(e).__name__ in ("InvalidSessionIdException", "NoSuchWindowException"):
+        return True
+    t = str(e).lower()
+    return any(x in t for x in MUERTA)
+
+
+def cerrar_sin_error(driver):
+    try:
+        driver.quit()
+    except Exception:
+        pass
+
+
 def _msg(e, n=3):
     return " | ".join(l.strip() for l in str(e).strip().splitlines()[:n] if l.strip())
 

@@ -206,6 +206,28 @@ def _firma(driver):
         return ""
 
 
+def _cargando(driver):
+    """True mientras Outlook muestra su pantalla de carga (tapa el buscador: el clic fallaba con
+    'element click intercepted ... loadingScreen')."""
+    try:
+        return bool(driver.execute_script(
+            "var e=document.getElementById('loadingScreen');"
+            "return !!(e && e.offsetParent!==null && getComputedStyle(e).display!=='none');"))
+    except Exception:
+        return False
+
+
+def _clic_caja(driver, caja):
+    """Clic en el buscador cuando ya no esta la pantalla de carga; si algo lo sigue tapando, foco por JavaScript."""
+    esperar(lambda: not _cargando(driver), 20, paso=0.5)
+    try:
+        caja.click()
+    except Exception as e:
+        if "intercepted" not in str(e).lower() and "not interactable" not in str(e).lower():
+            raise
+        driver.execute_script("arguments[0].focus(); arguments[0].click();", caja)
+
+
 def _buscar_rr(driver, rr):
     """Escribe la cuenta RR (solo digitos, sin puntos) en el buscador de Outlook, la ejecuta y espera a que la
     lista cambie (si no, se leerian los resultados de la busqueda anterior)."""
@@ -214,7 +236,7 @@ def _buscar_rr(driver, rr):
     if caja is None:
         raise RuntimeError("No encuentro el buscador de Outlook (abra la bandeja de entrada en la ventana).")
     antes = _firma(driver)
-    caja.click()
+    _clic_caja(driver, caja)
     caja.send_keys(Keys.CONTROL, "a")
     caja.send_keys(Keys.DELETE)
     caja.send_keys(rr)
@@ -334,6 +356,9 @@ def revisar(driver, debug=False, pendientes=None, guardar=None):
         try:
             _buscar_rr(driver, rr)
         except Exception as e:
+            from navegador import sesion_muerta
+            if sesion_muerta(e):
+                raise                                  # el ciclo principal vuelve a abrir el navegador
             print("   no pude buscar la cuenta %s: %s" % (rr, e))
             _LOG.warning("busqueda RR %s: %s", rr, e)
             if debug:
@@ -403,15 +428,20 @@ def main():
             print(cola.registrar_correo(f.read()))
         return
 
-    d = abrir(a.ver)
     import ms_login
     from hac_zac import credenciales
-    cr = credenciales.cargar()
+    from navegador import aplicar_visibilidad, cerrar_sin_error, sesion_muerta
     en_outlook = lambda u: "outlook." in u.split("/")[2].lower() if "//" in u else False
-    from navegador import aplicar_visibilidad
-    if not ms_login.asegurar_sesion(d, en_outlook, cr.get("ms_usuario", ""), cr.get("ms_clave", ""),
-                                    mostrar=lambda: aplicar_visibilidad(d, "correo", True)):
-        print("No se pudo iniciar sesion en Outlook en 5 minutos; escribalo en la ventana de Chrome.")
+
+    def iniciar():
+        nav = abrir(a.ver)
+        cr = credenciales.cargar()
+        if not ms_login.asegurar_sesion(nav, en_outlook, cr.get("ms_usuario", ""), cr.get("ms_clave", ""),
+                                        mostrar=lambda: aplicar_visibilidad(nav, "correo", True)):
+            print("No se pudo iniciar sesion en Outlook en 5 minutos; escribalo en la ventana de Chrome.")
+        return nav
+
+    d = iniciar()
     recargada = time.time()
     try:
         while True:
@@ -427,6 +457,17 @@ def main():
                 n = revisar(d, a.debug)
                 print(time.strftime("%H:%M:%S"), "correos nuevos:", n)
             except Exception as e:
+                if sesion_muerta(e):              # cerraron Chrome o se cayo: abrirlo otra vez
+                    print(time.strftime("%H:%M:%S"), "el navegador se cerro: lo vuelvo a abrir")
+                    _LOG.warning("navegador de Outlook cerrado (%s): se vuelve a abrir", str(e).splitlines()[0])
+                    cerrar_sin_error(d)
+                    try:
+                        d = iniciar()
+                    except Exception:
+                        _LOG.exception("no se pudo volver a abrir el navegador de Outlook")
+                        time.sleep(30)
+                    recargada = time.time()
+                    continue
                 print(time.strftime("%H:%M:%S"), "error:", e)
                 _LOG.exception("error en el ciclo del lector")
                 recargada = 0                     # tras un error se recarga la bandeja ya
@@ -434,7 +475,7 @@ def main():
                 break
             espera_siguiente(cola.pendientes_correo, a.cada)
     finally:
-        d.quit()
+        cerrar_sin_error(d)
 
 
 if __name__ == "__main__":
