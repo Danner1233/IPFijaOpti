@@ -928,9 +928,10 @@ class DialogoResultado(tk.Toplevel):
             c["notifica"] or "—", c["escala"] or "—", c["accion"]))
         actual = self.obs.get("1.0", "end").strip()
         if not actual or actual == self._auto.strip():     # solo si no la ha escrito el PEM
+            texto = self.causas_mod.texto_defecto(c, self.rec)
             self.obs.delete("1.0", "end")
-            self.obs.insert("1.0", c["accion"])
-            self._auto = c["accion"]
+            self.obs.insert("1.0", texto)
+            self._auto = texto
 
     def _aceptar(self):
         est = self.estado.get()

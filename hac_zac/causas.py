@@ -110,6 +110,27 @@ def para(estado, red=""):
     return out
 
 
+DIRECCIONAMIENTO = "Escalado por solicitud de Direccionamiento"
+
+
+def capas(rec):
+    """'Capa 2: ZAC-X.1 172.30.165.202' y 'Capa 3: 172.30.10.5' de la solicitud (lo que encontro el script)."""
+    op = (rec or {}).get("operacion") or {}
+    c2 = " ".join(x for x in (op.get("capa2_nombre") or "", op.get("capa2_ip") or "") if x).strip()
+    c3 = (op.get("capa3_ip") or op.get("capa3_inicial") or "").strip()
+    return ["Capa 2: %s" % (c2 or "—"), "Capa 3: %s" % (c3 or "—")]
+
+
+def texto_defecto(c, rec=None):
+    """Observacion que se escribe sola al elegir la causa: su accion; en el escalamiento por direccionamiento
+    tambien el Capa 2 y el Capa 3 de la solicitud."""
+    if not c:
+        return ""
+    if c["causa"] == DIRECCIONAMIENTO:
+        return "\n".join([c["accion"]] + capas(rec))
+    return c["accion"]
+
+
 def buscar(estado, causa):
     return next((c for c in para(estado) if c["causa"] == causa), None)
 

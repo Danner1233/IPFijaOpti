@@ -171,3 +171,6 @@ Agente de IA que responde a técnicos (y luego por WhatsApp): lee el estado de l
   correo_lector cierran y vuelven a abrir Chrome con su inicio de sesión (`iniciar()`); antes repetían el error
   cada 6 s para siempre (401 veces en el log). Outlook: `_clic_caja` espera `#loadingScreen` y si sigue tapado
   da foco por JS. Prueba: test_navegador_reabrir.
+- Escalamiento «Escalado por solicitud de Direccionamiento»: la observación por defecto es la acción + «Capa 2:
+  <nombre> <IP>» y «Capa 3: <IP>» de la solicitud (`causas.texto_defecto`/`capas`, usado en `DialogoResultado`).
+  Prueba: test_escalamiento_capas.
