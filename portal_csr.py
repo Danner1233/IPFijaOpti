@@ -40,7 +40,10 @@ from selenium.webdriver.support.ui import WebDriverWait
 URL_LOGIN = "https://acstr069.claro.net.co/CSR/Login.aspx"
 PORTAL_USER = os.environ.get("PORTAL_USER", "")
 PORTAL_PASS = os.environ.get("PORTAL_PASS", "")
-NAVEGADOR = os.environ.get("PORTAL_BROWSER", "chrome")   # chrome | edge
+NAVEGADOR = os.environ.get("PORTAL_BROWSER", "auto")     # auto | chrome | edge | firefox
+# auto: Chrome y, si Chrome no encuentra la MAC/serial o falla, se repite en Edge antes de dar «no encontrada»
+# (el ACS a veces se cae solo en Chrome y la app decia «no encontrada» aunque si existia).
+ORDEN = {"auto": ("chrome", "edge"), "chrome": ("chrome",), "edge": ("edge",), "firefox": ("firefox",)}
 HEADLESS = os.environ.get("PORTAL_HEADLESS", "0") == "1"  # por defecto el navegador se VE
 TIMEOUT = 25
 
@@ -61,15 +64,22 @@ class PortalError(Exception):
 # ------------------------------------------------------------------
 # Navegador
 # ------------------------------------------------------------------
-def crear_driver(headless=HEADLESS, navegador=NAVEGADOR):
-    """Chrome visible con un perfil propio fuera de TEMP/OneDrive (evita 'cannot create temp dir for user data
-    dir'). Si Chrome falla, navegador.py reintenta (modo compatible, perfil nuevo, Edge)."""
+def crear_driver(headless=HEADLESS, navegador="chrome"):
+    """Navegador visible con un perfil propio fuera de TEMP/OneDrive (evita 'cannot create temp dir for user data
+    dir'). Chrome: si falla al abrir, navegador.py reintenta (modo compatible, perfil nuevo, Edge).
+    navegador='edge' / 'firefox': solo ese."""
     if CARPETA not in sys.path:
         sys.path.insert(0, CARPETA)
     from navegador import abrir_navegador
     perfil = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "hac_zac", "perfil_portal")
     return abrir_navegador(perfil, "1400,1000", log=lambda m: print(m, file=sys.stderr, flush=True),
-                           extra=("--ignore-certificate-errors", "--log-level=3"), headless=headless, proceso="portal")
+                           extra=("--ignore-certificate-errors", "--log-level=3"), headless=headless, proceso="portal",
+                           navegador=navegador)
+
+
+def orden_navegadores(navegador):
+    """Navegadores a probar, en orden. Uno desconocido o vacio = automatico (Chrome y luego Edge)."""
+    return ORDEN.get(str(navegador or "auto").strip().lower(), ORDEN["auto"])
 
 
 # ------------------------------------------------------------------
@@ -131,7 +141,8 @@ def login(d, usuario, clave):
             msg = d.find_element(By.ID, "lblNotCorrect").text
         except NoSuchElementException:
             pass
-        raise PortalError("No se pudo iniciar sesion. %s" % msg)
+        # con mensaje del portal = usuario o clave rechazados: no se repite en otro navegador (bloquearia la cuenta)
+        raise PortalError("No se pudo iniciar sesion. %s" % msg, codigo="clave" if msg.strip() else "")
 
     _click_ok_visibles(d, espera=2)
 
@@ -290,13 +301,46 @@ def normalizar(info):
     }
 
 
-def consultar(modo, valor, usuario=None, clave=None, headless=HEADLESS, debug=False):
+def consultar(modo, valor, usuario=None, clave=None, headless=HEADLESS, debug=False, navegador=None):
+    """Busca la MAC o el serial en el ACS. `navegador`: auto (Chrome y, si no encuentra o falla, Edge), chrome, edge
+    o firefox. Devuelve el dict del dispositivo con 'navegador' (el que sirvio) y 'avisos' (lo que fallo antes)."""
+    navegador = navegador or NAVEGADOR
     usuario = usuario or PORTAL_USER
     clave = clave or PORTAL_PASS
     if not usuario or not clave:
         raise PortalError("Faltan PORTAL_USER / PORTAL_PASS.")
 
-    d = crear_driver(headless=headless)
+    errores = []
+    orden = orden_navegadores(navegador)
+    for i, nav in enumerate(orden):
+        try:
+            r = _consultar_en(nav, modo, valor, usuario, clave, headless, debug)
+            r["navegador"] = nav
+            if errores:
+                r["avisos"] = errores
+            return r
+        except (Exception, SystemExit) as e:      # SystemExit: navegador.py no pudo abrir ningun Chrome
+            codigo = getattr(e, "codigo", "")
+            errores.append("%s: %s" % (NOMBRES.get(nav, nav), str(e).strip().splitlines()[0] if str(e).strip() else e))
+            ultimo = i == len(orden) - 1
+            if codigo == "clave" or ultimo:
+                if len(orden) > 1 and codigo == "no_encontrado":      # el ultimo navegador tampoco la encontro
+                    raise PortalError("%s (probado en %s)." % (str(e).rstrip("."), " y ".join(
+                        NOMBRES.get(n, n) for n in orden)), codigo="no_encontrado")
+                if len(errores) > 1:
+                    raise PortalError(" / ".join(errores), codigo=codigo)
+                if isinstance(e, PortalError):
+                    raise
+                raise PortalError(str(e), codigo=codigo)
+            print("ACS %s. Se repite en %s." % (errores[-1], NOMBRES.get(orden[i + 1], orden[i + 1])),
+                  file=sys.stderr, flush=True)
+
+
+NOMBRES = {"chrome": "Chrome", "edge": "Edge", "firefox": "Firefox"}
+
+
+def _consultar_en(nav, modo, valor, usuario, clave, headless, debug):
+    d = crear_driver(headless=headless, navegador=nav)
     try:
         login(d, usuario, clave)
         buscar(d, modo, valor, debug=debug)
@@ -359,6 +403,7 @@ def main():
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--debug", action="store_true")
     ap.add_argument("--ver", action="store_true", help="mostrar el navegador")
+    ap.add_argument("--navegador", default="", help="auto | chrome | edge | firefox (vacio = PORTAL_BROWSER o auto)")
     a = ap.parse_args()
 
     if not a.modo or not a.valor:
@@ -366,7 +411,7 @@ def main():
         return 0
 
     try:
-        r = consultar(a.modo, a.valor, headless=HEADLESS, debug=a.debug)
+        r = consultar(a.modo, a.valor, headless=HEADLESS, debug=a.debug, navegador=a.navegador or None)
         r["ok"] = True
     except Exception as e:
         r = {"ok": False, "error": str(e), "codigo": getattr(e, "codigo", "")}

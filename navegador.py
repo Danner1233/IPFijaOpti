@@ -233,12 +233,59 @@ def _msg(e, n=3):
     return " | ".join(l.strip() for l in str(e).strip().splitlines()[:n] if l.strip())
 
 
-def abrir_navegador(perfil, ancho="1300,850", log=print, extra=(), headless=False, proceso=None):
-    """`proceso` (sp / correo / portal) aplica la opcion Ver navegador de Ajustes."""
+NAVEGADORES = {"chrome": "Chrome", "edge": "Microsoft Edge", "firefox": "Firefox"}
+
+
+def _visible_segun(d, proceso):
+    if proceso:
+        try:
+            d._hz_ver = ver_navegador(proceso)
+            aplicar_visibilidad(d, proceso)
+        except Exception:
+            pass
+    return d
+
+
+def _abrir_edge(perfil, ancho, extra, headless, proceso):
+    from selenium import webdriver
+    pe = perfil + "_edge"
+    os.makedirs(pe, exist_ok=True)
+    return _visible_segun(webdriver.Edge(options=_opciones(webdriver.EdgeOptions, pe, ancho, True, extra, headless)),
+                          proceso)
+
+
+def _abrir_firefox(perfil, ancho, extra, headless, proceso):
+    """Firefox (si esta instalado) con un perfil temporal; las opciones de Chrome no aplican."""
+    from selenium import webdriver
+    o = webdriver.FirefoxOptions()
+    if headless:
+        o.add_argument("-headless")
+    o.set_preference("security.enterprise_roots.enabled", True)     # certificados de la empresa
+    o.accept_insecure_certs = True                                  # como --ignore-certificate-errors
+    d = webdriver.Firefox(options=o)
+    try:
+        w, h = (int(x) for x in str(ancho).split(","))
+        d.set_window_size(w, h)
+    except Exception:
+        pass
+    return _visible_segun(d, proceso)
+
+
+def abrir_navegador(perfil, ancho="1300,850", log=print, extra=(), headless=False, proceso=None, navegador="chrome"):
+    """`proceso` (sp / correo / portal) aplica la opcion Ver navegador de Ajustes.
+    `navegador`: 'chrome' (por defecto, con sus reintentos y Edge como ultimo recurso), 'edge' o 'firefox'
+    (solo ese: lo pide el ACS cuando Chrome no encontro la MAC o serial, o lo elige el PEM)."""
     from selenium import webdriver
     _temp_propio()
     if proceso and not ver_navegador(proceso):
         extra = tuple(extra) + ("--window-position=%d,%d" % FUERA,)
+    if navegador in ("edge", "firefox"):
+        log("Abriendo %s." % NAVEGADORES[navegador])
+        try:
+            return (_abrir_edge if navegador == "edge" else _abrir_firefox)(perfil, ancho, extra, headless, proceso)
+        except Exception as e:
+            raise RuntimeError("No se pudo abrir %s: %s%s" % (
+                NAVEGADORES[navegador], _msg(e), " (¿está instalado?)" if navegador == "firefox" else ""))
     nuevo = perfil + "_nuevo"
     if os.path.isdir(nuevo):          # un perfil de reemplazo creado antes pasa a ser el activo
         perfil = nuevo

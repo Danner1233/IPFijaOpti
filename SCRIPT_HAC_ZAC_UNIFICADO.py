@@ -1618,7 +1618,20 @@ def falla_acs(motivo, txt_sol):
     return "{}\n\n{}".format(motivo, datos_reporte_sol(txt_sol))
 
 
-def consultar_portal(modo, valor):
+NAVEGADORES_ACS = ("auto", "chrome", "edge", "firefox")
+
+
+def navegador_acs(pedido=""):
+    """El navegador del ACS: el que pidio la interfaz para ESTA solicitud («Reintentar con otro navegador») o el de
+    Ajustes; por defecto 'auto' (Chrome y, si no encuentra la MAC/serial o falla, Edge)."""
+    for v in (pedido, leer_ajuste("navegador_acs", "auto")):
+        v = str(v or "").strip().lower()
+        if v in NAVEGADORES_ACS:
+            return v
+    return "auto"
+
+
+def consultar_portal(modo, valor, navegador="auto"):
     """Llama a portal_csr.py y devuelve el dict del portal (o lanza Exception)."""
     ruta = ruta_portal_script()
 
@@ -1638,7 +1651,7 @@ def consultar_portal(modo, valor):
     flags = 0x08000000 if os.name == "nt" else 0
 
     p = subprocess.Popen(
-        [PYTHON_EXE, ruta, "--modo", modo, "--valor", valor, "--json"],
+        [PYTHON_EXE, ruta, "--modo", modo, "--valor", valor, "--json", "--navegador", navegador],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         env=env,
@@ -1703,11 +1716,13 @@ def pedir_datos_ont():
         if len(h) == 12:
             valor = ":".join(h[i:i + 2] for i in range(0, 12, 2)).lower()
 
-    UI.paso(1, "Consultando el Support Portal ({})".format(modo.upper()))
+    nav = navegador_acs(solo_ascii(sol.get("navegador", "") or ""))
+    UI.paso(1, "Consultando el Support Portal ({} · {})".format(
+        modo.upper(), {"auto": "Chrome, si falla Edge"}.get(nav, nav.capitalize())))
 
     txt_sol = sol.get("txt_sol", "") or ""
     try:
-        r = consultar_portal(modo, valor)
+        r = consultar_portal(modo, valor, nav)
     except PortalNoEncontrado:
         raise ProcesoError(falla_acs(ACS_NO_ENCONTRADA, txt_sol))
     except Exception as e:
@@ -1740,6 +1755,8 @@ def pedir_datos_ont():
         "txt_sol": sol.get("txt_sol", "") or "",  # sin str(): Python 2 falla con acentos
     })
 
+    for aviso in r.get("avisos") or []:
+        UI.log("ACS {} -> se uso {}".format(solo_ascii(aviso), r.get("navegador", "")), "warn")
     UI.log("Portal: {} / RR {} / IP ONT {}".format(nombre, rr, ont_ip))
 
     return ont_ip, sn_ont, velocidad, bridge, nombre, rr

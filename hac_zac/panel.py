@@ -1579,6 +1579,7 @@ class PanelAjustes(tk.Frame):
         self._bloque("SecureCRT", "Usuario y clave para entrar a los equipos.",
                      (("crt_usuario", "Usuario", False), ("crt_clave", "Clave", True)))
         self._tarjeta_a9k()
+        self._tarjeta_navegador_acs()
         self._tarjeta_descanso()
         self._bloque("Carpeta del equipo", "Carpeta de OneDrive/SharePoint que TODOS los PEM tienen sincronizada. "
                      "Ahí cada uno publica si está en línea (pestaña Equipo). Requiere su nombre en SharePoint "
@@ -1737,6 +1738,37 @@ class PanelAjustes(tk.Frame):
         self.sv.ajustes["a9k_inicio"] = self.a9k.get()
         guardar_ajustes(self.sv.ajustes)
         self.lbl.config(text="Inicio de sesión al A9K: %s" % self.a9k.get(), fg=C["ok"])
+
+    # ---- navegador del ACS (Support Portal, paso 1)
+    NAVEGADORES_ACS = (("auto", "Automático: Chrome y, si no encuentra la MAC/serial o falla, Edge · recomendado"),
+                       ("chrome", "Solo Chrome"), ("edge", "Solo Microsoft Edge (viene con Windows)"),
+                       ("firefox", "Solo Firefox (si está instalado)"))
+
+    def _tarjeta_navegador_acs(self):
+        card = tk.Frame(self, bg=C["card"], highlightbackground=C["line"], highlightcolor=C["line"],
+                        highlightthickness=1)
+        card.pack(fill="x", pady=(0, 10))
+        inner = tk.Frame(card, bg=C["card"])
+        inner.pack(fill="x", padx=22, pady=14)
+        tk.Label(inner, text="Navegador del ACS (paso 1)", bg=C["card"], fg=C["txt"],
+                 font=(FONT, 12, "bold"), anchor="w").pack(fill="x")
+        tk.Label(inner, text="Si el ACS se cae en un navegador, la app dice «MAC o serial no encontrada» aunque sí "
+                 "exista. Se aplica desde la siguiente solicitud.", bg=C["card"], fg=C["mut"], font=(FONT, 9),
+                 anchor="w", justify="left").pack(fill="x", pady=(0, 6))
+        v = (self.sv.ajustes.get("navegador_acs") if self.sv else "") or "auto"
+        self.nav_acs = tk.StringVar(value=v if v in dict(self.NAVEGADORES_ACS) else "auto")
+        for valor, txt in self.NAVEGADORES_ACS:
+            tk.Radiobutton(inner, text=txt, variable=self.nav_acs, value=valor, command=self._guardar_navegador_acs,
+                           bg=C["card"], fg=C["txt"], activebackground=C["card"], selectcolor=C["bg"],
+                           font=(FONT, 10), bd=0, highlightthickness=0, anchor="w").pack(fill="x")
+
+    def _guardar_navegador_acs(self):
+        if not self.sv:
+            return
+        from .servicio import guardar_ajustes
+        self.sv.ajustes["navegador_acs"] = self.nav_acs.get()
+        guardar_ajustes(self.sv.ajustes)
+        self.lbl.config(text="Navegador del ACS: %s" % dict(self.NAVEGADORES_ACS)[self.nav_acs.get()], fg=C["ok"])
 
     # ---- mi tiempo entre cuentas (lo respeta el reparto del admin)
     def _tarjeta_descanso(self):

@@ -73,6 +73,13 @@ def escribir_json(ruta, datos):
     os.replace(tmp, ruta)
 
 
+def navegador_pedido(pedido, solicitud_id):
+    """El navegador de «Reintentar con otro navegador» solo vale para ESA solicitud (no queda pegado a la siguiente)."""
+    if pedido and pedido[0] and pedido[1] == solicitud_id:
+        return pedido[0]
+    return ""
+
+
 def tipo_valor(texto):
     t = texto.strip().upper()
     if not t:
@@ -1005,7 +1012,9 @@ class App(tk.Tk):
         escribir_json(os.path.join(self.carpeta, "solicitud.json"), {
             "valor": valor, "megas": megas, "bridge": self.bridge.get(),
             "txt_sol": self.t_sol.get("1.0", "end").strip(),
-            "solicitud_id": plt.parsear_solicitud(self.t_sol.get("1.0", "end"))["solicitud_id"]})
+            "solicitud_id": plt.parsear_solicitud(self.t_sol.get("1.0", "end"))["solicitud_id"],
+            # «Reintentar con otro navegador»: solo para esta vez; si no, el script usa el de Ajustes
+            "navegador": navegador_pedido(self.__dict__.pop("_navegador_pedido", None), sol["solicitud_id"])})
         self.inicio_run = datetime.now().isoformat()
         self.rec_actual = None
         self._preparar_run("Conectando con SecureCRT...")
@@ -1080,6 +1089,10 @@ class App(tk.Tk):
         # Al fallar (o cancelar): reintentar con la misma solicitud y copiar lo necesario para reportar la falla
         self.fila_fallo = ad.Flujo(card, C["card"], hueco=8)
         self._boton(self.fila_fallo, "↻ Volver a intentar", self._reintentar, ancho=18).pack(side="left")
+        # el ACS se cae a veces en un navegador: misma solicitud en otro (Chrome / Edge / Firefox)
+        self.b_otro_nav = self._boton(self.fila_fallo, "↻ Reintentar con otro navegador", self._menu_navegador,
+                                      primario=False, ancho=28)
+        self.b_otro_nav.pack(side="left")
         self._boton(self.fila_fallo, "Copiar solicitud", self._copiar_sol_fallo, primario=False,
                     ancho=16).pack(side="left")
         self._boton(self.fila_fallo, "Copiar datos para reportar", self._copiar_reporte_fallo, primario=False,
@@ -1121,10 +1134,27 @@ class App(tk.Tk):
         datos = plt.reporte_falla(self._texto_sol_run(), getattr(self, "_error_fallo", ""))
         self._copiar_portapapeles(datos, "✔ Copiado: " + " · ".join(l for l in datos.split("\n") if l))
 
-    def _reintentar(self):
-        """Vuelve a lanzar la misma solicitud (el script quedo esperando la siguiente en el jump host)."""
+    NAVEGADORES = (("chrome", "Chrome"), ("edge", "Microsoft Edge"), ("firefox", "Firefox (si está instalado)"))
+
+    def _menu_navegador(self):
+        """Menu con los navegadores para repetir la consulta del ACS (Chrome / Edge / Firefox)."""
+        m = tk.Menu(self, tearoff=0, bg=C["card2"], fg=C["txt"], activebackground=C["acc"],
+                    activeforeground=C["on_acc"], font=(FONT, 10))
+        for valor, txt in self.NAVEGADORES:
+            m.add_command(label="Reintentar en " + txt, command=lambda v=valor: self._reintentar(navegador=v))
+        b = self.b_otro_nav
+        try:
+            m.tk_popup(b.winfo_rootx(), b.winfo_rooty() + b.winfo_height())
+        finally:
+            m.grab_release()
+
+    def _reintentar(self, navegador=""):
+        """Vuelve a lanzar la misma solicitud (el script quedo esperando la siguiente en el jump host).
+        `navegador`: consulta el ACS SOLO en ese navegador (solo para este reintento)."""
         if self.corriendo:
             return
+        sid = plt.parsear_solicitud(self._texto_sol_run())["solicitud_id"]
+        self._navegador_pedido = (navegador, sid) if navegador else None
         self._mostrar_fallo(False)
         self._mostrar(self.v_form)
         self.after(50, self._iniciar)

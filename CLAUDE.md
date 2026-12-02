@@ -174,3 +174,10 @@ Agente de IA que responde a técnicos (y luego por WhatsApp): lee el estado de l
 - Escalamiento «Escalado por solicitud de Direccionamiento»: la observación por defecto es la acción + «Capa 2:
   <nombre> <IP>» y «Capa 3: <IP>» de la solicitud (`causas.texto_defecto`/`capas`, usado en `DialogoResultado`).
   Prueba: test_escalamiento_capas.
+- ACS en otro navegador (el ACS se cayo solo en Chrome y la app decia «MAC o serial no encontrada»):
+  `portal_csr.consultar(navegador=)` auto = Chrome y, si no encuentra o falla, Edge (`ORDEN`, `orden_navegadores`;
+  clave rechazada `codigo="clave"` no se repite; ambos no encontrada → «probado en Chrome y Edge»); `--navegador`;
+  `navegador.abrir_navegador(navegador="edge"|"firefox")`. Script: `navegador_acs` (sol["navegador"] o ajuste
+  `navegador_acs`), avisos al log. Ajustes «Navegador del ACS» (`PanelAjustes._tarjeta_navegador_acs`); en la falla
+  «↻ Reintentar con otro navegador» (`_menu_navegador`, `navegador_pedido` solo para esa solicitud).
+  Prueba: test_acs_navegador. Edge y Firefox abren con Selenium en el PC de Danner.
