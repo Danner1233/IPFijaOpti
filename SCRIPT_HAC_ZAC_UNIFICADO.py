@@ -1716,23 +1716,31 @@ def pedir_datos_ont():
         if len(h) == 12:
             valor = ":".join(h[i:i + 2] for i in range(0, 12, 2)).lower()
 
-    nav = navegador_acs(solo_ascii(sol.get("navegador", "") or ""))
-    UI.paso(1, "Consultando el Support Portal ({} · {})".format(
-        modo.upper(), {"auto": "Chrome, si falla Edge"}.get(nav, nav.capitalize())))
-
     txt_sol = sol.get("txt_sol", "") or ""
-    try:
-        r = consultar_portal(modo, valor, nav)
-    except PortalNoEncontrado:
-        raise ProcesoError(falla_acs(ACS_NO_ENCONTRADA, txt_sol))
-    except Exception as e:
-        raise ProcesoError("No se pudo consultar el portal: {}".format(e))
+    manual = sol.get("manual") or None
+    if manual:
+        # Falla del ACS: la ventana manda lo que normalmente saca el portal (IP ONT, serial, cliente, RR)
+        UI.paso(1, "Datos de la ONT escritos a mano (sin ACS)")
+        r = dict((k, solo_ascii(v or "").strip()) for k, v in manual.items())
+        UI.log("Sin ACS: datos de la ONT escritos a mano.", "warn")
+    else:
+        nav = navegador_acs(solo_ascii(sol.get("navegador", "") or ""))
+        UI.paso(1, "Consultando el Support Portal ({} · {})".format(
+            modo.upper(), {"auto": "Chrome, si falla Edge"}.get(nav, nav.capitalize())))
+        try:
+            r = consultar_portal(modo, valor, nav)
+        except PortalNoEncontrado:
+            raise ProcesoError(falla_acs(ACS_NO_ENCONTRADA, txt_sol))
+        except Exception as e:
+            raise ProcesoError("No se pudo consultar el portal: {}".format(e))
 
     ont_ip = r.get("ip", "")
     sn_ont = r.get("serial", "")
     nombre = r.get("cliente", "")
     rr = r.get("cuenta_rr", "")
 
+    if manual and (not ip_valida(ont_ip) or not sn_ont or not nombre or not rr):
+        raise ProcesoError("Datos a mano incompletos: IP de la ONT, serial, cliente y cuenta RR.")
     if not ip_valida(ont_ip) or not sn_ont or not nombre or not rr:
         # entro a la ONT pero no estan los datos del cliente
         UI.log("Portal incompleto. IP: {} | Serial: {} | Cliente: {} | RR (mycust04): {}".format(
@@ -1751,6 +1759,7 @@ def pedir_datos_ont():
         "velocidad": velocidad,
         "bridge": bridge,
         "portal": r,
+        "manual": bool(manual),
         "solicitud_id": solo_ascii(sol.get("solicitud_id", "") or "").strip(),
         "txt_sol": sol.get("txt_sol", "") or "",  # sin str(): Python 2 falla con acentos
     })

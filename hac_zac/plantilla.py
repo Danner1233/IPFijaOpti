@@ -436,6 +436,27 @@ ACS_NO_ENCONTRADA = "NO SE PUDO SACAR DATOS DEL CLIENTE MAC O SERIAL NO ENCONTRA
 ACS_MAL_APROVISIONADA = "ONT MAL APROVISIONADA, no se cuenta con los datos al cliente"
 
 
+_IP_ONT = re.compile(r"^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$")
+
+
+def datos_acs_manual(ip_ont, serial, cliente, rr, mac=""):
+    """Falla del ACS: lo que normalmente saca el portal, escrito a mano (como el script viejo).
+    Devuelve el dict que el script usa en lugar del portal; ValueError con el motivo si falta algo."""
+    ip_ont = (ip_ont or "").strip()
+    serial = normalizar_sn(serial)
+    cliente = " ".join((cliente or "").split()).upper()
+    rr = re.sub(r"\D", "", (rr or "").split(".")[0])
+    if not _IP_ONT.match(ip_ont):
+        raise ValueError("La IP de la ONT no es válida (ej: 10.39.36.80).")
+    if not serial:
+        raise ValueError("Falta el serial de la ONT.")
+    if not cliente:
+        raise ValueError("Falta el nombre del cliente.")
+    if not rr:
+        raise ValueError("Falta la cuenta RR.")
+    return {"ip": ip_ont, "serial": serial, "cliente": cliente, "cuenta_rr": rr, "mac": (mac or "").strip()}
+
+
 def motivo_acs(error):
     """El texto de la falla del ACS si el error es uno de esos; si no, ''."""
     t = str(error or "").strip()

@@ -990,6 +990,63 @@ class DialogoPausa(tk.Toplevel):
         self.destroy()
 
 
+class DialogoACSManual(tk.Toplevel):
+    """Falla del ACS: escribir a mano lo que normalmente saca el portal (IP de la ONT, serial, MAC, cliente, RR),
+    como el script viejo. self.resultado = dict de plantilla.datos_acs_manual o None. `esperar=False` para pruebas."""
+
+    CAMPOS = (("ip", "IP de la ONT", 18), ("serial", "Serial ONT", 20), ("mac", "MAC (opcional)", 20),
+              ("cliente", "Nombre del cliente", 40), ("rr", "Cuenta RR", 16))
+
+    def __init__(self, padre, sugerido=None, esperar=True):
+        super().__init__(padre)
+        self.resultado = None
+        self.title("Datos de la ONT a mano (sin ACS)")
+        self.configure(bg=C["bg"])
+        self.transient(padre.winfo_toplevel())
+        caja = tk.Frame(self, bg=C["bg"])
+        caja.pack(fill="both", expand=True, padx=ad.px(22), pady=ad.px(18))
+        tk.Label(caja, text="✎ El ACS no funciona: datos a mano", bg=C["bg"], fg=C["txt"], font=(FONT, 12, "bold"),
+                 anchor="w").pack(fill="x")
+        tk.Label(caja, text="El script NO abre el ACS: con la IP de la ONT descubre el Capa 3, entra al Capa 2 con el "
+                 "serial y pone la descripción NOMBRE_RR. Lo demás sigue igual.", bg=C["bg"], fg=C["mut"],
+                 font=(FONT, 9), anchor="w", justify="left", wraplength=ad.px(460)).pack(fill="x", pady=(4, 10))
+        rejilla = tk.Frame(caja, bg=C["bg"])
+        rejilla.pack(fill="x")
+        self.e = {}
+        for i, (k, txt, ancho) in enumerate(self.CAMPOS):
+            tk.Label(rejilla, text=txt, bg=C["bg"], fg=C["mut"], font=(FONT, 9, "bold"), anchor="w").grid(
+                row=i, column=0, sticky="w", pady=ad.px(3), padx=(0, ad.px(10)))
+            e = self.e[k] = tk.Entry(rejilla, width=ancho, bg=C["card2"], fg=C["txt"], insertbackground=C["txt"],
+                                     relief="flat", font=("Consolas", 11))
+            e.grid(row=i, column=1, sticky="w", ipady=ad.px(3))
+            e.insert(0, (sugerido or {}).get(k) or "")
+            e.bind("<Return>", lambda ev: self._aceptar())
+        self.lbl = tk.Label(caja, text="", bg=C["bg"], fg=C["err"], font=(FONT, 9), anchor="w")
+        self.lbl.pack(fill="x", pady=(6, 0))
+        b = ad.Flujo(caja, C["bg"])
+        b.pack(fill="x", pady=(6, 0))
+        BOTON(b, "Iniciar sin ACS", self._aceptar, True, 16).pack(side="left")
+        BOTON(b, "Cancelar", self.destroy, False, 10).pack(side="left", padx=6)
+        self.protocol("WM_DELETE_WINDOW", self.destroy)
+        self.update_idletasks()
+        self.minsize(min(ad.px(480), self.winfo_screenwidth() - 40), self.winfo_reqheight())
+        vacio = next((k for k, _, _ in self.CAMPOS if not self.e[k].get().strip() and k != "mac"), "ip")
+        self.e[vacio].focus_set()
+        if esperar:
+            self.grab_set()
+            self.wait_window()
+
+    def _aceptar(self):
+        from . import plantilla
+        g = {k: e.get() for k, e in self.e.items()}
+        try:
+            self.resultado = plantilla.datos_acs_manual(g["ip"], g["serial"], g["cliente"], g["rr"], g["mac"])
+        except ValueError as ex:
+            self.lbl.config(text=str(ex))
+            return
+        self.destroy()
+
+
 def fecha_historial(r):
     """Dia (AAAA-MM-DD) en que se trabajo la solicitud."""
     return str(r.get("creada") or r.get("actualizada") or "")[:10]

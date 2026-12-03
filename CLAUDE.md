@@ -181,3 +181,7 @@ Agente de IA que responde a técnicos (y luego por WhatsApp): lee el estado de l
   `navegador_acs`), avisos al log. Ajustes «Navegador del ACS» (`PanelAjustes._tarjeta_navegador_acs`); en la falla
   «↻ Reintentar con otro navegador» (`_menu_navegador`, `navegador_pedido` solo para esa solicitud).
   Prueba: test_acs_navegador. Edge y Firefox abren con Selenium en el PC de Danner.
+- Falla del ACS con datos a mano (como el script viejo): «✎ Datos a mano (sin ACS)» en la falla y enlace «¿El ACS no
+  funciona? Escribirlos a mano» en el formulario → `panel.DialogoACSManual` (IP ONT, serial, MAC opcional, cliente, RR;
+  `plantilla.datos_acs_manual` valida) → `solicitud.json["manual"]` (solo esa solicitud; «Volver a intentar» lo repite,
+  otro navegador vuelve al ACS). Script `pedir_datos_ont`: con `manual` no llama a `consultar_portal`. Prueba: test_acs_manual.

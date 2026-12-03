@@ -51,7 +51,7 @@ class PruebasScript(unittest.TestCase):
     def test_el_script_usa_los_mensajes(self):
         with open(os.path.join(RAIZ, "SCRIPT_HAC_ZAC_UNIFICADO.py"), encoding="utf-8") as f:
             src = f.read()
-        self.assertIn("except PortalNoEncontrado:\n        raise ProcesoError(falla_acs(ACS_NO_ENCONTRADA", src)
+        self.assertRegex(src, r"except PortalNoEncontrado:\n +raise ProcesoError\(falla_acs\(ACS_NO_ENCONTRADA")
         self.assertIn("raise ProcesoError(falla_acs(ACS_MAL_APROVISIONADA, txt_sol))", src)
         with open(os.path.join(RAIZ, "portal_csr.py"), encoding="utf-8") as f:
             self.assertIn('codigo="no_encontrado"', f.read())

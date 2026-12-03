@@ -920,9 +920,15 @@ class App(tk.Tk):
         self._boton(inner, "Iniciar proceso", self._iniciar, ancho=22).grid(
             row=8, column=0, columnspan=2, sticky="w", pady=(10, 0))
 
-        tk.Label(f, text="El resto de los datos (IP de la ONT, cliente y RR) los "
-                         "toma solo el Support Portal.",
-                 bg=C["bg"], fg=C["mut"], font=(FONT, 10)).pack(anchor="w", pady=14)
+        pie_f = ad.Flujo(f, C["bg"], hueco=12)            # en pantallas angostas el enlace baja de linea
+        pie_f.pack(fill="x", pady=14)
+        tk.Label(pie_f, text="El resto de los datos (IP de la ONT, cliente y RR) los "
+                             "toma solo el Support Portal.",
+                 bg=C["bg"], fg=C["mut"], font=(FONT, 10)).pack(side="left")
+        l_man = tk.Label(pie_f, text="✎ ¿El ACS no funciona? Escribirlos a mano", bg=C["bg"], fg=C["acc"],
+                         font=(FONT, 10, "underline"), cursor="hand2")
+        l_man.pack(side="left")
+        l_man.bind("<Button-1>", lambda e: self._acs_manual(False))
         self.e_valor.bind("<Return>", lambda e: self._iniciar())
         self.e_megas.bind("<Return>", lambda e: self._iniciar())
         self.after(300, self.e_valor.focus_set)
@@ -1009,12 +1015,18 @@ class App(tk.Tk):
         self.lbl_err.config(text="")
         if not self._plantilla_guardada_o_preguntar():
             return
-        escribir_json(os.path.join(self.carpeta, "solicitud.json"), {
+        pedido = {
             "valor": valor, "megas": megas, "bridge": self.bridge.get(),
             "txt_sol": self.t_sol.get("1.0", "end").strip(),
             "solicitud_id": plt.parsear_solicitud(self.t_sol.get("1.0", "end"))["solicitud_id"],
             # «Reintentar con otro navegador»: solo para esta vez; si no, el script usa el de Ajustes
-            "navegador": navegador_pedido(self.__dict__.pop("_navegador_pedido", None), sol["solicitud_id"])})
+            "navegador": navegador_pedido(self.__dict__.pop("_navegador_pedido", None), sol["solicitud_id"])}
+        # falla del ACS: datos de la ONT escritos a mano (solo para esta solicitud): el script no abre el ACS
+        manual = navegador_pedido(self.__dict__.pop("_manual_pedido", None), sol["solicitud_id"])
+        self._ultimo_manual = (manual, sol["solicitud_id"]) if manual else None
+        if manual:
+            pedido["manual"] = manual
+        escribir_json(os.path.join(self.carpeta, "solicitud.json"), pedido)
         self.inicio_run = datetime.now().isoformat()
         self.rec_actual = None
         self._preparar_run("Conectando con SecureCRT...")
@@ -1093,6 +1105,9 @@ class App(tk.Tk):
         self.b_otro_nav = self._boton(self.fila_fallo, "↻ Reintentar con otro navegador", self._menu_navegador,
                                       primario=False, ancho=28)
         self.b_otro_nav.pack(side="left")
+        # o, como el script viejo, escribir a mano IP de la ONT, serial, cliente y RR (el script no abre el ACS)
+        self._boton(self.fila_fallo, "✎ Datos a mano (sin ACS)", lambda: self._acs_manual(True), primario=False,
+                    ancho=22).pack(side="left")
         self._boton(self.fila_fallo, "Copiar solicitud", self._copiar_sol_fallo, primario=False,
                     ancho=16).pack(side="left")
         self._boton(self.fila_fallo, "Copiar datos para reportar", self._copiar_reporte_fallo, primario=False,
@@ -1148,6 +1163,39 @@ class App(tk.Tk):
         finally:
             m.grab_release()
 
+    def _sugerido_acs_manual(self):
+        """Lo que ya se sabe de la solicitud para no reescribirlo: serial o MAC, cliente y RR."""
+        s = plt.parsear_solicitud(self._texto_sol_run())
+        valor = self.e_valor.get().strip()
+        mac = plt.normalizar_sn(s.get("mac_ont")) or (valor if tipo_valor(valor) == "MAC" else "")
+        serial = plt.normalizar_sn(s.get("serial_ont")) or (valor if tipo_valor(valor) == "SERIAL" else "")
+        return {"serial": serial, "mac": mac, "cliente": s.get("cliente") or "", "rr": s.get("rr") or ""}
+
+    def _acs_manual(self, desde_falla, esperar=True):
+        """Falla del ACS: ventana para escribir IP de la ONT, serial, MAC, cliente y RR y arrancar sin el ACS
+        (solo para esta solicitud)."""
+        if self.corriendo:
+            return None
+        sid = plt.parsear_solicitud(self._texto_sol_run())["solicitud_id"]
+        if not sid:
+            self.lbl_err.config(text="Pegue primero la solicitud (SOLICITUD ID y CUENTA RR).")
+            return None
+        d = panel.DialogoACSManual(self, self._sugerido_acs_manual(), esperar=esperar)
+        if not esperar:
+            return d
+        if d.resultado:
+            self._iniciar_manual(d.resultado, sid, desde_falla)
+        return d
+
+    def _iniciar_manual(self, manual, sid, desde_falla):
+        self._manual_pedido = (manual, sid)
+        if not self.e_valor.get().strip():                 # la solicitud no traia MAC ni serial
+            self.e_valor.insert(0, manual["serial"])
+        if desde_falla:
+            self._reintentar()
+        else:
+            self._iniciar()
+
     def _reintentar(self, navegador=""):
         """Vuelve a lanzar la misma solicitud (el script quedo esperando la siguiente en el jump host).
         `navegador`: consulta el ACS SOLO en ese navegador (solo para este reintento)."""
@@ -1155,6 +1203,9 @@ class App(tk.Tk):
             return
         sid = plt.parsear_solicitud(self._texto_sol_run())["solicitud_id"]
         self._navegador_pedido = (navegador, sid) if navegador else None
+        # si la vez anterior fue con datos a mano, «Volver a intentar» los repite (otro navegador = otra vez el ACS)
+        if not navegador and not getattr(self, "_manual_pedido", None):
+            self._manual_pedido = getattr(self, "_ultimo_manual", None)
         self._mostrar_fallo(False)
         self._mostrar(self.v_form)
         self.after(50, self._iniciar)
