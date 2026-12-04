@@ -76,7 +76,7 @@ def _zac(res: dict) -> dict:
     if res.get("configurado"):
         d = res.get("descripcion", "")
         ev["config_switch"] = "\n".join([nombre, "name {}".format(d), "description {}".format(d)])
-        ev["config_velocidad"] = res.get("cmd_config", "")
+        ev["config_velocidad"] = "\n".join(x for x in (res.get("cmd_config", ""), res.get("cmd_desc_sp", "")) if x)
         if _bridge(res):
             post = (hw.lineas_que_coinciden(raw.get("vport_post", ""), r"^\s*security\s+\S")
                     + hw.lineas_que_coinciden(raw.get("gpon_post", "") or raw.get("gpon_bridge_post", ""),

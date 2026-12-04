@@ -185,3 +185,6 @@ Agente de IA que responde a técnicos (y luego por WhatsApp): lee el estado de l
   funciona? Escribirlos a mano» en el formulario → `panel.DialogoACSManual` (IP ONT, serial, MAC opcional, cliente, RR;
   `plantilla.datos_acs_manual` valida) → `solicitud.json["manual"]` (solo esa solicitud; «Volver a intentar» lo repite,
   otro navegador vuelve al ACS). Script `pedir_datos_ont`: con `manual` no llama a `consultar_portal`. Prueba: test_acs_manual.
+- ZAC: después de las megas y sin salir del vport, `service-port 5 description NOMBRE_RR` (`cmd_desc_sp` =
+  `descripcion_cliente`, igual que el name/description de la ONT); en comandos aplicados, evidencia «config_velocidad»
+  y Guía de emergencia. Prueba: test_zac_service_port.

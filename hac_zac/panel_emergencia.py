@@ -96,6 +96,8 @@ GUIA = [
         "$ conf t",
         "$ interface vport-<VPORT>",
         "$ service-port 5 user-vlan 201 vlan 201 ingress INTERNET-BA-IP-<VEL>M-UP egress INTERNET-BA-IP-<VEL>M-DOWN",
+        "Sin salir del vport:",
+        "$ service-port 5 description <NOMBRE_RR>",
         "Solo si Bridge = SI:",
         "$ security max-mac-learn 5",
         "$ exit",

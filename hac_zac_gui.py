@@ -1528,6 +1528,7 @@ def demo_hilo(carpeta):
         "bloque_interfaz": cfg, "configurado": True, "verificacion": "Configuracion final consultada",
         "ips_libres": ["10.115.227.40", "10.115.227.41", "10.115.227.45", "10.115.230.20"],
         "cmd_config": "service-port 5 user-vlan 201 vlan 201 ingress INTERNET-BA-IP-%sM-UP egress INTERNET-BA-IP-%sM-DOWN" % (sol["megas"], sol["megas"]),
+        "cmd_desc_sp": "service-port 5 description ANGI_DAYAN_GALINDO_CUESTA_64217507",
         "cmd_security": "security max-mac-learn 5", "cmd_bridge": "vlan port eth_0/4 mode hybrid def-vlan 201",
         "raw": {"gpon_pre": " name VIEJO\n description VIEJO\n", "vport_pre": " service-port 5 user-vlan 201 vlan 201\n",
                 "gpon_post": " vlan port eth_0/4 mode hybrid def-vlan 201\n", "vport_post": " security max-mac-learn 5\n"},

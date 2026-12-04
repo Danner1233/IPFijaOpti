@@ -2168,6 +2168,13 @@ def main_proceso():
     crt.Screen.Send(cmd_config + "\r")
     crt.Screen.ReadString("#")
 
+    # Sin salir del vport: descripcion del service-port con NOMBRE_RR
+    # (el mismo texto del name/description de la ONT).
+    cmd_desc_sp = "service-port 5 description {}".format(descripcion_cliente)
+
+    crt.Screen.Send(cmd_desc_sp + "\r")
+    crt.Screen.ReadString("#")
+
     # ========================================================
     # 16. SI BRIDGE = SI, AGREGAR SECURITY MAX-MAC-LEARN 5
     # ========================================================
@@ -2311,11 +2318,13 @@ def main_proceso():
         "verificacion": "Configuracion final consultada",
         "configurado": True,
         "cmd_config": cmd_config,
+        "cmd_desc_sp": cmd_desc_sp,
         "cmd_security": cmd_security if bridge == "SI" else "",
         "cmd_bridge": cmd_bridge if bridge == "SI" else "",
         "comandos_aplicados": [
             c for c in (
                 cmd_config,
+                cmd_desc_sp,
                 cmd_security if bridge == "SI" else "",
                 cmd_bridge if bridge == "SI" else "",
                 cmd_name_zac,
