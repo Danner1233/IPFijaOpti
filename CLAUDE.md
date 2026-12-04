@@ -110,7 +110,7 @@ Agente de IA que responde a técnicos (y luego por WhatsApp): lee el estado de l
   Reporte `horas_extra_<mes>_<PEM>.csv`; Reportes muestra horas extra del día y del mes. Prueba: test_turnos_extra.
 - Horas extra: SOLO las voluntarias. Terminar una solicitud después del turno se permite pero NO cuenta.
 - Observaciones en SP: solo la observación del PEM (sin fecha/PEM/estado/causa; `sp_lector.cambios_estado`).
-  Sin botón «Liberar» en la Cola. Pausas de 15/60 min.
+  Sin botón «Liberar» en la Cola. Pausas de 7/15/60 min (`presencia.MINUTOS_PAUSA`); motivo «Asuntos personales» en vez de «Baño».
 - Reportes: `reportes/<PEM>/<AAAA-MM>/Solicitudes|Pausas|Conexion|Horas extra.csv`; los archivos sueltos de antes
   se mueven solos (`reportes.migrar`, al leer).
 - Conteo de la cola: el lector de SP deja `sp_conteo.json` en cada vuelta (`cola.guardar_conteo`); la pestaña Cola lo
