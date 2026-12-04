@@ -123,7 +123,19 @@ class PruebasTurnoDelDia(unittest.TestCase):
 
 class PruebasPausas(unittest.TestCase):
     def test_sin_hora_y_media(self):
-        self.assertEqual(presencia.MINUTOS_PAUSA, (15, 60))
+        self.assertEqual(presencia.MINUTOS_PAUSA, (7, 15, 60))
+
+    def test_asuntos_personales_en_vez_de_bano(self):
+        self.assertIn("Asuntos personales", presencia.MOTIVOS_PAUSA)
+        self.assertNotIn("Baño", presencia.MOTIVOS_PAUSA)
+
+    def test_pausa_de_7_minutos(self):
+        from datetime import datetime, timedelta
+        ahora = datetime(2026, 12, 4, 10, 0)
+        p = presencia.poner_pausa(7, "Asuntos personales", ahora)
+        self.assertIsNotNone(presencia.pausa_vigente(p, ahora + timedelta(minutes=6)))
+        self.assertIsNone(presencia.pausa_vigente(p, ahora + timedelta(minutes=8)))
+        presencia.quitar_pausa(ahora=ahora + timedelta(minutes=8))
 
 
 class PruebasReportesPorPEM(unittest.TestCase):
