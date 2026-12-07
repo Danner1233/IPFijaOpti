@@ -1198,9 +1198,10 @@ class App(tk.Tk):
     def _documentar_falla_acs(self):
         """Falla del ACS: la solicitud queda No exitosa / Escalamiento en SharePoint con su causa y SOLO la
         observacion (sin RR / regional / aliado), se termina y queda en el Historial."""
-        f, rec = self._falla_acs, self.rec_actual
+        f = self._falla_acs
         if not f:
             return
+        rec = self._registro_de_la_falla()
         if not (rec and rec.get("key")):
             messagebox.showinfo("Documentar en SP", "La solicitud no tiene ID ni cuenta RR: no se puede documentar.",
                                 parent=self)
@@ -1217,6 +1218,28 @@ class App(tk.Tk):
         self._abrir_solicitud(nuevo)
         if self.v_res._cerrar_sin_forms(preguntar=False):
             self._falla_acs = None
+
+    def _registro_de_la_falla(self):
+        """La solicitud que fallo en el Historial. Si el ACS fallo, el script aun no habia mandado la solicitud
+        (el registro del error quedo sin ID ni RR): se arma con la solicitud escrita en la ventana."""
+        rec = self.rec_actual
+        txt = self._texto_sol_run()
+        sol = plt.parsear_solicitud(txt) if txt else {}
+        sid = (sol.get("solicitud_id") or "").strip()
+        if rec and rec.get("key") and (not sid or str(rec.get("id") or "") in ("", sid)):
+            return rec
+        if not (sid or (sol.get("rr") or "").strip()):
+            return None
+        try:
+            rec = self.sv.registrar_operacion("error", {"txt_sol": plt.extraer_solicitud(txt) or txt},
+                                              getattr(self, "_error_fallo", "") or "Falla del ACS",
+                                              self.inicio_run or datetime.now().isoformat())
+        except Exception:
+            from hac_zac import log
+            log.obtener("gui").exception("no se pudo guardar la solicitud de la falla del ACS")
+            return None
+        self.rec_actual = rec
+        return rec
 
     def _texto_sol_run(self):
         return self.t_sol.get("1.0", "end").strip()

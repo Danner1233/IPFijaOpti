@@ -314,6 +314,40 @@ class PruebasVentana(unittest.TestCase):
         args = pedir.call_args[0]
         self.assertEqual(args[:4], ("66893", estados.NO_EXITOSA, P.CAUSA_DATOS, P.OBS_MAC))
 
+    def test_documentar_sin_datos_del_script(self):
+        """Caso real (MAC no encontrada): el script falla en el ACS antes de mandar la solicitud; el error llega
+        sin ID ni RR. «Documentar en SP» debe tomar la solicitud de la ventana."""
+        from unittest import mock
+        a = self.app
+        a.t_sol.insert("1.0", SOL_ONNET)
+        a._leer_solicitud()
+        a.e_valor.delete(0, "end")
+        a.e_valor.insert(0, "001122334455")
+        err = P.ACS_NO_ENCONTRADA + "\n\nRR: 87654321\nREGIONAL: Occidente\nALIADO: CONECTAR"
+        a.inicio_run = datetime.now().isoformat()
+        a._error_fallo = err
+        a._falla_acs = P.falla_acs_sp(err, SOL_ONNET, a._es_mac_run())
+        a.rec_actual = a._registrar("error", {}, err)
+        self.assertIsNone(a.rec_actual, "asi llega del script")
+        with mock.patch.object(self.G.messagebox, "askokcancel", return_value=True), \
+                mock.patch.object(self.G.messagebox, "showinfo") as aviso, \
+                mock.patch.object(a.v_res, "_justificar_si_hace_falta", return_value=True), \
+                mock.patch("hac_zac.cola.pedir_estado_sp") as pedir:
+            a._documentar_falla_acs()
+        aviso.assert_not_called()
+        rec = a.sv.store.cargar(a.rec_actual["key"])
+        self.assertEqual((rec["id"], rec["rr"]), ("66893", "87654321"))
+        self.assertEqual((rec["resultado"], rec["causa"]), (estados.NO_EXITOSA, P.CAUSA_DATOS))
+        self.assertTrue(rec.get("cerrada_en"))
+        self.assertEqual(pedir.call_args[0][:3], ("66893", estados.NO_EXITOSA, P.CAUSA_DATOS))
+
+    def test_no_documenta_con_la_solicitud_anterior(self):
+        a = self.app
+        a.rec_actual = {"key": "11111", "id": "11111", "rr": "1"}          # la que fallo antes
+        a.t_sol.insert("1.0", SOL_ONNET)
+        rec = a._registro_de_la_falla()
+        self.assertEqual(rec["id"], "66893")
+
     def test_tarjeta_de_red_neutra(self):
         a = self.app
         rec = a.sv.store.guardar({"key": "66893", "id": "66893", "rr": "87654321", "txt_sol": SOL_ONNET,
