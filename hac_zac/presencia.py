@@ -135,6 +135,47 @@ def mi_pausa(ahora=None):
     return pausa_vigente(cola._leer("pausa.json", {}), ahora)
 
 
+# ---------------------------------------------------------------- «Asignarme ya» (saltar el descanso entre cuentas)
+# Tras cerrar una, el reparto deja descansar al PEM (reparto_equipo.RITMO). Es a gusto: si no quiere descansar
+# pulsa «⚡ Asignarme ya» y el reparto lo toma de una. Vale hasta que reciba la siguiente (o SIN_DESCANSO_S).
+SIN_DESCANSO_S = 300
+MARGEN_DESCANSO_S = 20          # SharePoint marca el cierre (Modified) unos segundos despues que la app
+
+
+def marcar_cierre(ahora=None):
+    """La app cerro una solicitud: empieza mi descanso (y se olvida un «Asignarme ya» anterior)."""
+    from . import cola
+    cola._escribir("ultimo_cierre.json", {"hora": _iso(ahora or datetime.now())})
+    cola._escribir("sin_descanso.json", {})
+
+
+def en_mi_descanso(ritmo=None, ahora=None):
+    """True si acabo de cerrar una y aun puedo estar descansando (el mayor de mis tiempos entre cuentas)."""
+    from . import cola, reparto_equipo
+    ahora = ahora or datetime.now()
+    cierre = _dt(cola._leer("ultimo_cierre.json", {}).get("hora"))
+    seg = max(dict(reparto_equipo.RITMO, **(reparto_equipo.normalizar_ritmo(ritmo) or {})).values())
+    if not cierre or not seg:
+        return False
+    return 0 <= (ahora - cierre).total_seconds() < seg + MARGEN_DESCANSO_S
+
+
+def saltar_descanso(ahora=None):
+    """El PEM pulso «Asignarme ya»."""
+    from . import cola
+    cola._escribir("sin_descanso.json", {"desde": _iso(ahora or datetime.now())})
+
+
+def sin_descanso_vigente(caso="", ahora=None):
+    """Hora en que pulso «Asignarme ya» si sigue valiendo (sin solicitud abierta y hace menos de SIN_DESCANSO_S)."""
+    from . import cola
+    ahora = ahora or datetime.now()
+    d = _dt(cola._leer("sin_descanso.json", {}).get("desde"))
+    if not d or caso or not 0 <= (ahora - d).total_seconds() < SIN_DESCANSO_S:
+        return None
+    return d
+
+
 def poner_pausa(minutos, razon="", ahora=None, carpeta_equipo="", nombre=""):
     from datetime import timedelta
     from . import cola
@@ -179,7 +220,7 @@ def texto_pausa(pausa):
 
 
 def publicar(carpeta_equipo, nombre, ultima_actividad, ocupado, ahora=None, pausa=None, caso="", extra=None,
-             descanso=None, tiempo=None, soporte=None):
+             descanso=None, tiempo=None, soporte=None, sin_descanso=None):
     """Escribe mi estado y suma mis minutos en linea de hoy. Devuelve el registro escrito.
     Si hay dos ventanas abiertas en este PC (script y centro de control), se toma la actividad mas reciente y el
     tiempo no se cuenta doble (se suma desde el ultimo 'tick' guardado, no por ventana)."""
@@ -210,6 +251,8 @@ def publicar(carpeta_equipo, nombre, ultima_actividad, ocupado, ahora=None, paus
     pausa = pausa_vigente(pausa, ahora)
     if pausa:
         reg["pausa"] = {"hasta": pausa.get("hasta", ""), "razon": pausa.get("razon", "")}
+    if sin_descanso and not caso:                            # pulso «Asignarme ya»: el reparto no lo hace esperar
+        reg["sin_descanso"] = sin_descanso if isinstance(sin_descanso, str) else _iso(sin_descanso)
     if isinstance(descanso, dict) and descanso:              # el tiempo entre cuentas que escogio el PEM
         reg["descanso"] = {k: descanso[k] for k in ("pocas", "cuatro", "muchas") if k in descanso}
     if isinstance(extra, dict) and extra.get("desde"):       # horas extra en curso (ver horas_extra.py)
@@ -220,6 +263,14 @@ def publicar(carpeta_equipo, nombre, ultima_actividad, ocupado, ahora=None, paus
     os.replace(tmp, ruta)
     limpiar_copias(carpeta_equipo, nombre)
     return reg
+
+
+def _sin_descanso(r, estado, ahora):
+    """«Asignarme ya» publicado y aun valido (en linea, sin solicitud, reciente); '' si no."""
+    d = _dt(r.get("sin_descanso"))
+    if estado != "en_linea" or r.get("caso") or not d or not 0 <= (ahora - d).total_seconds() < SIN_DESCANSO_S:
+        return ""
+    return r.get("sin_descanso")
 
 
 def equipo(carpeta_equipo, ahora=None):
@@ -254,6 +305,7 @@ def equipo(carpeta_equipo, ahora=None):
                     "pausa": pausa, "caso": r.get("caso") or "", "extra": extra,
                     "tiempo": r.get("tiempo") if r.get("caso") and isinstance(r.get("tiempo"), dict) else None,
                     "descanso": r.get("descanso") if isinstance(r.get("descanso"), dict) else None,
+                    "sin_descanso": _sin_descanso(r, estado, ahora),
                     "soporte": r.get("soporte") if estado != "desconectado" and isinstance(r.get("soporte"), dict)
                     else None})
     # Una fila por persona: si hay copias en conflicto de OneDrive, vale la MAS RECIENTE.

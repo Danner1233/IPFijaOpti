@@ -296,7 +296,8 @@ class App(tk.Tk):
                         extra = horas_extra.mi_extra()
                     reg = presencia.publicar(carpeta, nombre, ultima, ocupado, pausa=pausa, caso=caso, extra=extra,
                                              descanso=self.sv.ajustes.get("mi_descanso"),
-                                             tiempo=self._tiempo_caso(caso), soporte=self.sv.soporte_abierto())
+                                             tiempo=self._tiempo_caso(caso), soporte=self.sv.soporte_abierto(),
+                                             sin_descanso=presencia.sin_descanso_vigente(caso))
                     self._publicado = datetime.now()
                     from hac_zac import reportes
                     reportes.seguir_conexion(carpeta, nombre, "pausa" if pausa else reg["estado"])
@@ -456,6 +457,36 @@ class App(tk.Tk):
         self._publicar_presencia()
         self._pintar_estado(repetir=False)
 
+    def _asignarme_ya(self):
+        """No quiero descansar entre cuentas: el reparto me toma de una (se publica al equipo ya)."""
+        from hac_zac import presencia
+        presencia.saltar_descanso()
+        self._publicar_presencia()
+        self._pintar_estado(repetir=False)
+
+    def _ver_asignarme_ya(self, ver):
+        if ver and not self.b_ya.winfo_manager():
+            self.b_ya.pack(side="right", padx=(8, 0), before=self.lbl_estado)
+        elif not ver and self.b_ya.winfo_manager():
+            self.b_ya.pack_forget()
+        else:
+            return
+        self._ajustar_subtitulo()
+
+    def _ajustar_subtitulo(self):
+        """Muestra «Aprovisionamiento automático» solo si cabe con el estado y los botones del encabezado."""
+        try:
+            h, sub = self._h_header, self._h_sub
+            h.update_idletasks()
+            ancho = sum(c.winfo_reqwidth() + ad.px(10) for c in h.pack_slaves() if c is not sub)
+            cabe = h.winfo_width() >= max(ad.px(640), ancho + sub.winfo_reqwidth())
+            if not cabe and sub.winfo_manager():
+                sub.pack_forget()
+            elif cabe and not sub.winfo_manager():
+                sub.pack(side="left", pady=(8, 0), after=h.pack_slaves()[0])
+        except (AttributeError, IndexError, tk.TclError):
+            pass
+
     def _pintar_estado(self, repetir=True):
         """Cada 5 s: mi estado (solo lectura). Desconectado si no hay carpeta/nombre o no se pudo publicar."""
         from hac_zac import presencia
@@ -482,6 +513,7 @@ class App(tk.Tk):
             franja = reparto_equipo.franja_de(carpeta, nombre) if carpeta else ""
             color = {"en_linea": C["ok"], "ausente": C["warn"]}.get(estado, C["mut"])
             texto = presencia.ETIQUETA[estado] + (" (%s)" % ayuda if ayuda else "")
+            ver_ya = False
             if pausa:
                 texto, color = presencia.texto_pausa(pausa), C["warn"]
             elif estado == "en_linea":
@@ -489,12 +521,22 @@ class App(tk.Tk):
                 clave, texto = presencia.situacion(estado, caso, None, turnos.situacion(franja, ahora), extra,
                                                    soporte=self.sv.soporte_abierto())
                 color = {"en_proceso": C["acc"], "soporte": C["acc"], "fuera_turno": C["mut"], "extra": C["acc"]}.get(clave, C["ok"])
+                if clave in ("disponible", "extra"):
+                    if presencia.sin_descanso_vigente(caso, ahora):
+                        texto += " · sin descanso"
+                    elif presencia.en_mi_descanso(self.sv.ajustes.get("mi_descanso"), ahora):
+                        texto += " · en descanso"
+                        ver_ya = True
                 if turnos.texto(franja, ahora):
                     texto += "  ·  " + turnos.texto(franja, ahora)
                 self._avisar_salida(franja, caso, ahora)
             if extra and not pausa and horas_extra.texto(extra) not in texto:
                 texto += "  ·  " + horas_extra.texto(extra)
+            antes = self.lbl_estado.cget("text")
             self.lbl_estado.config(text=texto, fg=color)
+            self._ver_asignarme_ya(ver_ya)
+            if antes != texto:
+                self._ajustar_subtitulo()
             # «⏱ Horas extra»: fuera del turno (o con unas en curso)
             ver_extra = not self.demo and nombre and (extra or horas_extra.puede_iniciar(franja, ahora))
             if ver_extra:
@@ -588,10 +630,14 @@ class App(tk.Tk):
         if not self.demo:
             self.b_pausa.pack(side="right", padx=(8, 0))
         self.b_pausa.bind("<Button-1>", lambda e: self._alternar_pausa())
+        # «⚡ Asignarme ya»: solo en el descanso entre cuentas; es a gusto (si no lo pulsa, descansa)
+        self.b_ya = tk.Label(h, text="⚡ Asignarme ya", bg=C["acc"], fg=C["on_acc"], font=(FONT, 10, "bold"),
+                             padx=10, pady=3, cursor="hand2")
+        self.b_ya.bind("<Button-1>", lambda e: self._asignarme_ya())
         self._h_header = h
-        # el subtitulo se oculta si la ventana es angosta
-        h.bind("<Configure>", lambda e: (sub.pack_forget() if e.width < ad.px(640) else
-                                         (sub.pack(side="left", pady=(8, 0)) if not sub.winfo_ismapped() else None)))
+        # el subtitulo se oculta si no cabe todo el encabezado (ventana angosta o botones de mas: Asignarme ya...)
+        self._h_sub = sub
+        h.bind("<Configure>", lambda e: self._ajustar_subtitulo())
         # pestanas en su propia fila; si no caben, se reparten en varias
         h2 = ad.Flujo(self, C["bg"], hueco=2)
         h2.pack(fill="x", padx=26, pady=(0, 8))

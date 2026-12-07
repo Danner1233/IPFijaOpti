@@ -205,3 +205,7 @@ Agente de IA que responde a técnicos (y luego por WhatsApp): lee el estado de l
   ServiceNow + `bridges.plantilla_tco` (CTA-RR/<RR>/CONFIGURACIÓN MODO BRIDGE, RR, OT, ProductId = ID SERVICIO
   ONNET, Serial y Product class del ACS, OLT = Capa 2 OH_…, IP de la ONT) + número del TCO → Bridges; ATP = solo
   el INCLA. Tarjeta «RED NEUTRA» con ID de reserva / ID de servicio para copiar (`bridges.ids_red_neutra`).
+- «⚡ Asignarme ya» (2026-12-07): en el descanso entre cuentas (`presencia.marcar_cierre` al cerrar en `servicio._reportar`,
+  `en_mi_descanso`) el encabezado muestra el botón; `saltar_descanso` → presencia `sin_descanso` (vale hasta recibir la
+  siguiente o 5 min) → `reparto_equipo.sin_descanso_por_nombre` / `en_descanso(saltan=)`. A gusto: sin pulsarlo descansa.
+  El subtítulo del encabezado se oculta si no cabe (`App._ajustar_subtitulo`). Prueba: test_asignarme_ya.

@@ -1941,7 +1941,8 @@ class PanelAjustes(tk.Frame):
         tk.Label(inner, text="Mi tiempo entre cuentas", bg=C["card"], fg=C["txt"], font=(FONT, 12, "bold"),
                  anchor="w").pack(fill="x")
         tk.Label(inner, text="Segundos que descansa después de cerrar una, según cuántas haya en cola: de 0 (le llega "
-                 "de una) a %d como máximo. El reparto del admin lo respeta." % R.RITMO_MAX_S, bg=C["card"],
+                 "de una) a %d como máximo. El reparto del admin lo respeta. Si un día no quiere descansar, en el descanso aparece "
+                 "«⚡ Asignarme ya» arriba: le llega la siguiente de una." % R.RITMO_MAX_S, bg=C["card"],
                  fg=C["mut"], font=(FONT, 9),
                  anchor="w", justify="left").pack(fill="x", pady=(0, 6))
         fila = ad.Flujo(inner, C["card"], hueco=8)

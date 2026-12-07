@@ -350,7 +350,11 @@ class Servicio:
 
     def _reportar(self, rec: dict) -> None:
         """Cierre de la solicitud en el reporte del equipo (OneDrive): tiempos, resultado, causa y demora."""
-        from . import cola, reportes
+        from . import cola, presencia, reportes
+        try:
+            presencia.marcar_cierre()           # empieza mi descanso entre cuentas («⚡ Asignarme ya» lo salta)
+        except Exception:
+            pass
         try:
             nombre = (self.ajustes.get("pem_nombre") or "").strip() or cola.nombre_configurado()
             sol = cola.solicitud(rec.get("id")) if rec.get("id") else None

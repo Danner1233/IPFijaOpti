@@ -119,6 +119,14 @@ def descansos_por_nombre(carpeta_equipo, ahora=None):
     return out
 
 
+def sin_descanso_por_nombre(carpeta_equipo, ahora=None):
+    """Nombres planos de los PEM que pulsaron «Asignarme ya» (no quieren descansar entre cuentas)."""
+    from . import presencia
+    if not carpeta_equipo:
+        return set()
+    return {_plano(r["nombre"]) for r in presencia.equipo(carpeta_equipo, ahora) if r.get("sin_descanso")}
+
+
 def ultimo_cierre(items, nombre):
     """Hora (local) en que `nombre` cerro su ultima solicitud en SharePoint (Est_Seg final; 'Modified')."""
     mejor = None
@@ -135,13 +143,16 @@ def ultimo_cierre(items, nombre):
     return mejor
 
 
-def en_descanso(items, roster, ahora=None, ritmo=None, por_pem=None):
+def en_descanso(items, roster, ahora=None, ritmo=None, por_pem=None, saltan=()):
     """{nombre: segundos que le faltan} de los PEM que acaban de cerrar y aun descansan (segun cuantas libres hay y
-    el descanso que escogio cada uno: `por_pem` = {nombre plano: descanso})."""
+    el descanso que escogio cada uno: `por_pem` = {nombre plano: descanso}). `saltan` = nombres planos que
+    pulsaron «Asignarme ya»: no descansan."""
     ahora = ahora or datetime.now()
     libres = sum(1 for it in items if cola.es_libre(it))
     out = {}
     for p in roster:
+        if _plano(p["nombre"]) in saltan:
+            continue
         seg = descanso_s(libres, (por_pem or {}).get(_plano(p["nombre"])) or ritmo)
         if not seg:
             continue
@@ -162,9 +173,9 @@ def elegibles(roster, presencia_por_nombre, ocup, ahora=None, extra=()):
     return sorted(cand, key=lambda p: p.get("ultimo") or "")
 
 
-def plan(items, roster, presencia_por_nombre, ahora=None, extra=(), ritmo=None, por_pem=None):
+def plan(items, roster, presencia_por_nombre, ahora=None, extra=(), ritmo=None, por_pem=None, saltan=()):
     """[(item, nombre)] a asignar ahora."""
-    ocup = ocupados(items, roster, ahora) | set(en_descanso(items, roster, ahora, ritmo, por_pem))   # descansan
+    ocup = ocupados(items, roster, ahora) | set(en_descanso(items, roster, ahora, ritmo, por_pem, saltan))
     cand = elegibles(roster, presencia_por_nombre, ocup, ahora, extra)
     libres = sorted((it for it in items if cola.es_libre(it)), key=lambda i: str(i.get("Created") or ""))
     out = []
