@@ -12,7 +12,7 @@ from .segmentos import calcular_segmentos, mejor_segmento
 URL_VALIDACION_RED = {"ATP": "http://100.123.40.145:8100/", "ONNET": "https://cxm.onnetfibra.co:6443/"}
 URL_NETCRACKER = "https://100.123.26.55/login.jsp"
 URL_CASO_BRIDGE = {
-    "ONNET": ("TCO", "https://oncoprod.service-now.com/customer"),
+    "ONNET": ("TCO", "https://oncoprod.service-now.com/customer?id=customer_homepage"),
     "ATP": ("INCLA", "https://atpsitesfiber.atlassian.net/"),
 }
 

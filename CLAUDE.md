@@ -188,3 +188,20 @@ Agente de IA que responde a técnicos (y luego por WhatsApp): lee el estado de l
 - ZAC: después de las megas y sin salir del vport, `service-port 5 description NOMBRE_RR` (`cmd_desc_sp` =
   `descripcion_cliente`, igual que el name/description de la ONT); en comandos aplicados, evidencia «config_velocidad»
   y Guía de emergencia. Prueba: test_zac_service_port.
+- Mejoras 2026-12-07 (prueba: test_mejoras_acs_bridge):
+  Falla del ACS en la vista de proceso: título + observación (`plantilla.falla_acs_sp`: serial → «Datos mal ingresados
+  por el técnico»; MAC → «… u ONT mal activada. Se recomienda reiniciar de fábrica la ONT»; sin datos del cliente →
+  «ONT mal activada, no se encuentra la información del cliente…») + RR/REGIONAL/ALIADO para copiar
+  (`reporte_falla`); botón «Documentar en SP» (`App._documentar_falla_acs`: `aplicar_resultado` + `_cerrar_sin_forms`;
+  a SP SOLO la observación): no encontrada / RR o nombre distintos = No exitosa «Solicitud con Inconsistencia en
+  Datos»; sin datos del cliente = Escalamiento «<red> ONT No Sincronizada». Registro del proceso sin la hora.
+  Filtro en el script (`cliente_no_concuerda`, tras el ACS y antes de tocar equipos, no con datos a mano): RR igual;
+  nombre sin tildes/mayúsculas, la 1.ª palabra de uno está en el otro (DANNER/ARIAS DANNER pasa, JOSE no)
+  → `ACS_RR_DIFERENTE` / `ACS_NOMBRE_DIFERENTE`. Historial sin «Eliminar». Soporte: `Servicio.soporte_abierto`
+  (`soporte_abierto.json`) → `presencia.publicar(soporte=)` → «↺ Retomando cuenta <RR>» y `presencia_por_nombre`
+  = 'soporte' (no se le asigna) hasta documentarla. Ausente por uso del COMPUTADOR (`presencia.ultimo_uso_pc`,
+  GetLastInputInfo; `ultima_actividad`). `RESPALDO_MIN` = 2. Plantilla sin «Más» (sin Guardar con otro nombre ni
+  Netcracker); «↻ Regenerar» flotante arriba a la derecha; botón «Bridge» (`panel.DialogoBridge`): ONNET = enlace
+  ServiceNow + `bridges.plantilla_tco` (CTA-RR/<RR>/CONFIGURACIÓN MODO BRIDGE, RR, OT, ProductId = ID SERVICIO
+  ONNET, Serial y Product class del ACS, OLT = Capa 2 OH_…, IP de la ONT) + número del TCO → Bridges; ATP = solo
+  el INCLA. Tarjeta «RED NEUTRA» con ID de reserva / ID de servicio para copiar (`bridges.ids_red_neutra`).

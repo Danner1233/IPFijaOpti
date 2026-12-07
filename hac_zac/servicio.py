@@ -278,6 +278,26 @@ class Servicio:
 
     SOPORTE_MAX_H = 24
 
+    ARCHIVO_SOPORTE = "soporte_abierto.json"
+
+    def soporte_abierto(self):
+        """{'id','rr'} de la solicitud retomada como soporte que aun no se documenta ni se cierra; None si no hay.
+        Mientras la tenga, el admin (o el respaldo) no le asigna y el equipo ve «Retomando cuenta <RR>».
+        Se lleva en un archivo pequeño (se mira cada pocos segundos) y se confirma con la solicitud guardada."""
+        ruta = data_dir() / self.ARCHIVO_SOPORTE
+        try:
+            marca = json.loads(ruta.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        rec = self.store.cargar(str(marca.get("key") or "")) or {}
+        if rec.get("soporte_activo") and not (rec.get("documentada_en") or rec.get("cerrada_en")):
+            return {"id": str(rec.get("id") or rec.get("key") or ""), "rr": str(rec.get("rr") or "")}
+        try:                                       # ya se documento o se cerro: deja de estar retomando
+            ruta.unlink()
+        except OSError:
+            pass
+        return None
+
     def puede_retomar(self, rec: dict, ahora=None):
         """(True, '') o (False, motivo). No aplica si pasaron mas de 24 h desde que se cerro (o se creo)."""
         ahora = ahora or datetime.now()
@@ -311,6 +331,13 @@ class Servicio:
             rec.pop(k, None)
         rec["estado"] = estado_texto(rec)
         self.store.guardar(rec)
+        try:                                       # mientras la tenga abierta no le asignan (soporte_abierto)
+            (data_dir() / self.ARCHIVO_SOPORTE).write_text(json.dumps(
+                {"key": rec.get("key") or key, "id": rec.get("id") or "", "rr": rec.get("rr") or "",
+                 "desde": ahora.isoformat(timespec="seconds")}, ensure_ascii=False), encoding="utf-8")
+        except OSError:
+            from . import log
+            log.obtener("servicio").exception("no se pudo marcar la solicitud retomada como soporte")
         try:
             reportes.agregar((self.ajustes.get("carpeta_equipo") or "").strip(), "solicitudes", nombre, ahora, [
                 nombre, reportes.fecha(ahora), rec.get("id") or key, rec.get("rr", ""), rec.get("red", ""), "Soporte",

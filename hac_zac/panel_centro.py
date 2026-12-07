@@ -604,9 +604,9 @@ class PanelEquipo(tk.Frame):
         super().__init__(padre, bg=P.C["bg"])
         self.sv = servicio
         _titulo(self, "Equipo", "Quién está trabajando (estado automático, nadie lo cambia a mano). "
-                "En proceso: tiene una solicitud abierta (se ve cuál). Disponible: usa la app y no tiene ninguna. "
+                "En proceso: tiene una solicitud abierta (se ve cuál). Disponible: usa el computador y no tiene ninguna. Retomando cuenta: retomó una como soporte (no recibe). "
                 "En pausa: se puso en pausa (almuerzo, reunión...) y no recibe solicitudes. Ausente: la app abierta "
-                "pero 5 minutos sin usarla. Fuera de turno: no es su horario (el turno que eligió al abrir). Horas extra: las que el PEM pidió con «⏱ Horas extra» (recibe solicitudes). "
+                "pero 5 minutos sin usar el computador. Fuera de turno: no es su horario (el turno que eligió al abrir). Horas extra: las que el PEM pidió con «⏱ Horas extra» (recibe solicitudes). "
                 "Desconectado: cerró la aplicación o su PC no sincroniza.")
         m, self.t = P._tabla(self, self.COLS, (220, 300, 160, 130, 100), alto=10)
         m.pack(fill="both", expand=True, pady=8)
@@ -617,6 +617,7 @@ class PanelEquipo(tk.Frame):
         self.t.tag_configure("fuera_turno", foreground=P.C["mut"])
         self.t.tag_configure("ausente", foreground=P.C["warn"])
         self.t.tag_configure("pausa", foreground=P.C["warn"])
+        self.t.tag_configure("soporte", foreground=P.C["acc"])
         self.t.tag_configure("desconectado", foreground=P.C["mut"])
         self.t.tag_configure("demora", foreground=P.C["err"])      # superó el tiempo con su solicitud
         self.lbl = tk.Label(self, text="", bg=P.C["bg"], fg=P.C["mut"], font=(P.FONT, 9), anchor="w",
@@ -644,13 +645,13 @@ class PanelEquipo(tk.Frame):
         else:
             filas = presencia.equipo(carpeta)
             franjas = {cola._plano(p["nombre"]): p.get("franja") or "" for p in reparto_equipo.roster(carpeta)}
-            orden = {"en_proceso": 0, "disponible": 1, "extra": 1, "cierre": 2, "pausa": 3, "ausente": 4,
+            orden = {"en_proceso": 0, "soporte": 0, "disponible": 1, "extra": 1, "cierre": 2, "pausa": 3, "ausente": 4,
                      "fuera_turno": 5, "desconectado": 6}
             vistas = []
             for f in filas:
                 fr = franjas.get(cola._plano(f["nombre"]), "")
                 vistas.append((presencia.situacion(f["estado"], f.get("caso"), f.get("pausa"), turnos.situacion(fr),
-                                                   f.get("extra"), presencia.demora(f)), fr, f))
+                                                   f.get("extra"), presencia.demora(f), f.get("soporte")), fr, f))
             vistas.sort(key=lambda x: (orden.get(x[0][0], 9), x[2]["nombre"].lower()))
             cuenta = {}
             for (clave, texto), fr, f in vistas:
@@ -664,7 +665,7 @@ class PanelEquipo(tk.Frame):
             disp = cuenta.get("disponible", 0) + cuenta.get("cierre", 0) + cuenta.get("extra", 0)
             self.lbl.config(text="%d en proceso · %d disponible(s) · %d en pausa · %d ausente(s) · %d fuera de turno · "
                                  "%d desconectado(s) · se actualiza cada 5 s" % (
-                                     cuenta.get("en_proceso", 0), disp, cuenta.get("pausa", 0),
+                                     cuenta.get("en_proceso", 0) + cuenta.get("soporte", 0), disp, cuenta.get("pausa", 0),
                                      cuenta.get("ausente", 0), cuenta.get("fuera_turno", 0),
                                      cuenta.get("desconectado", 0)) +
                             ("  ·  ⚠ %d pasado(s) del tiempo" % cuenta["demora"] if cuenta.get("demora") else "")
@@ -785,14 +786,15 @@ class PanelAdmin(tk.Frame):
                 dem = presencia.demora(fila) if est != "desconectado" else None
                 if dem and dem["excedido"]:
                     demorados.append("%s (%s · %s)" % (p["nombre"], caso, dem["texto"]))
-                en_app = presencia.situacion(est, caso, fila.get("pausa"), sit_t, fila.get("extra"), dem)[1]
+                en_app = presencia.situacion(est, caso, fila.get("pausa"), sit_t, fila.get("extra"), dem,
+                                             fila.get("soporte"))[1]
                 if huerfana:
                     en_app = "⚠ " + en_app + " · reasignar"
             else:
                 en_app = "○ Sin dato"
             from . import horas_extra
-            puede = p.get("activo") and est == "en_linea" and (turnos.puede_recibir(p.get("franja")) or
-                                                               horas_extra.recibe(fila.get("extra")))
+            puede = p.get("activo") and est == "en_linea" and not fila.get("soporte") and (
+                turnos.puede_recibir(p.get("franja")) or horas_extra.recibe(fila.get("extra")))
             if puede:
                 listos.append(p["nombre"])
             tag = "huerfana" if huerfana else ("off" if not p.get("activo") else ("on" if puede else "lejos"))

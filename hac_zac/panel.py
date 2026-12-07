@@ -11,7 +11,7 @@ from . import documentacion as doc
 from . import adaptable as ad
 from . import credenciales
 from . import estados
-from .registro import URL_CASO_BRIDGE, URL_NETCRACKER, URL_VALIDACION_RED
+from .registro import URL_CASO_BRIDGE, URL_VALIDACION_RED
 from .segmentos import segmento_de_ip
 
 C = {}
@@ -251,6 +251,7 @@ class PanelPlantilla(tk.Frame):
 
         # ---- 2) equipo: MAC o serial (el que se tenga) y la cuenta RR, para entrar a la ONT
         c2 = tarjeta("PARA ENTRAR A LA ONT")
+        self.card_ont = c2.master
         self.ent_ont = {}
         self.lbl_ont = {}
 
@@ -276,6 +277,25 @@ class PanelPlantilla(tk.Frame):
         fila_copiable("cliente", "Cliente")
         self.b_con_bridge = BOTON(self.ent_ont["cliente"].master, "Con BRIDGE",
                                   lambda: self._copiar_ont("cliente_bridge"), False, 11)
+
+        # ---- 2b) red neutra (ONNET / ATP): ID de reserva e ID de servicio, aparte y para copiar
+        c_rn = tarjeta("RED NEUTRA")
+        self.card_rn = c_rn.master
+        self.lbl_rn = tk.Label(c_rn, text="", bg=C["card"], fg=C["acc"], font=(FONT, 9, "bold"), anchor="w")
+        self.lbl_rn.pack(fill="x")
+        self.ent_rn = {}
+        for clave, nombre in (("reserva", "ID de reserva"), ("servicio", "ID de servicio")):
+            f = tk.Frame(c_rn, bg=C["card"])
+            f.pack(fill="x", pady=2)
+            tk.Label(f, text=nombre, width=12, anchor="w", bg=C["card"], fg=C["mut"],
+                     font=(FONT, 9, "bold")).pack(side="left")
+            e = tk.Entry(f, bg=C["card2"], fg=C["txt"], relief="flat", font=("Consolas", 10),
+                         readonlybackground=C["card2"], highlightthickness=0, bd=0)
+            e.pack(side="left", fill="x", expand=True, ipady=5, padx=(0, 6))
+            e.config(state="readonly")
+            BOTON(f, "Copiar", lambda k=clave: self._copiar_rn(k), True, 8).pack(side="left")
+            self.ent_rn[clave] = e
+        self._rn = {}
 
         # ---- 3) segmentos
         c3 = tarjeta("SEGMENTOS  ·  doble clic: ver IP libres  ·  clic + Ctrl+C: copiar")
@@ -328,15 +348,19 @@ class PanelPlantilla(tk.Frame):
         sb.pack(side="right", fill="y")
         self.t.pack(fill="both", expand=True)
         self.t.bind("<<Modified>>", self._modificado)
+        # «↻ Regenerar» flotante en la esquina superior derecha de la plantilla
+        self.b_regenerar = tk.Button(marco, text="↻ Regenerar", command=self._regenerar, bg=C["card2"], fg=C["acc"],
+                                     activebackground=C["acc"], activeforeground=C["on_acc"], relief="flat", bd=0,
+                                     font=(FONT, 9, "bold"), padx=8, pady=3, cursor="hand2")
+        self.b_regenerar.place(relx=1.0, x=-ad.px(24), y=ad.px(6), anchor="ne")
 
         BOTON(barra, "Copiar solicitud", self._copiar, True, 16).pack(side="left")
         BOTON(barra, "Copiar direccionamiento final", self._copiar_direccionamiento, True, 26).pack(side="left", padx=5)
         BOTON(barra, "Guardar .txt", self._guardar, False, 12).pack(side="left")
         BOTON(barra, "Copiar datos de reporte", self._copiar_reporte, False, 22).pack(side="left", padx=5)
-        self.b_mas = BOTON(barra, "Más ▾", lambda: menu_mas(self.b_mas, [
-            ("Guardar con otro nombre…", self._con_nombre), ("Regenerar plantilla", self._regenerar), None,
-            ("Abrir en Netcracker", self._netcracker), ("Caso bridge", self._caso)]), False, 8)
-        self.b_mas.pack(side="left", padx=5)
+        # caso bridge de red neutra: TCO (ONNET, con su plantilla) o INCLA (ATP)
+        self.b_bridge = BOTON(barra, "Bridge", self._caso, False, 9)
+        self.b_bridge.pack(side="left", padx=5)
         BOTON(barra, "Documentar", self._documentar, True, 12).pack(side="left")
 
     # ---------------------------------------------------------------- cargar
@@ -368,6 +392,7 @@ class PanelPlantilla(tk.Frame):
         bridge = bool(e.get("bridge")) if "bridge" in e else bool(sol.get("bridge"))
         self._poner_ont(rec.get("serial") or sol.get("serial_ont", ""), rec.get("mac") or sol.get("mac_ont", ""),
                         rr, desc, bridge)
+        self._poner_red_neutra(rec)
         for i in self.tabla.get_children():
             self.tabla.delete(i)
         for s in op.get("segmentos") or []:
@@ -650,14 +675,31 @@ class PanelPlantilla(tk.Frame):
         except Exception:
             return False
 
-    def _con_nombre(self):
-        if not self.rec:
+    def _poner_red_neutra(self, rec):
+        """ONNET / ATP: la tarjeta con el ID de reserva y el ID de servicio; en Claro se oculta."""
+        from . import bridges
+        self._rn = bridges.ids_red_neutra(rec or {})
+        if not self._rn["red"]:
+            self.card_rn.pack_forget()
             return
-        from .plantilla import nombre_estandar
-        sug = nombre_estandar(self.rec.get("rr", ""), self.rec.get("cliente", ""))
-        n = simpledialog.askstring("Guardar con nombre", "Nombre del archivo (sin .txt):", initialvalue=sug, parent=self)
-        if n:
-            self._guardar(n)
+        self.lbl_rn.config(text="Red %s" % self._rn["red"])
+        for k, e in self.ent_rn.items():
+            e.config(state="normal")
+            e.delete(0, "end")
+            e.insert(0, self._rn.get(k) or "—")
+            e.config(state="readonly")
+        if not self.card_rn.winfo_manager():
+            self.card_rn.pack(fill="x", pady=(0, 10), after=self.card_ont)
+
+    def _copiar_rn(self, clave):
+        v = (self._rn or {}).get(clave, "")
+        if not v:
+            self.lbl_est.config(text="La solicitud no trae el ID de %s." % clave)
+            return
+        self.clipboard_clear()
+        self.clipboard_append(v)
+        self.update()
+        self.lbl_est.config(text="Copiado: %s" % v)
 
     def _copiar(self):
         self.clipboard_clear()
@@ -739,24 +781,21 @@ class PanelPlantilla(tk.Frame):
         self.update()
         self.lbl_est.config(text="Direccionamiento final copiado (%s)." % ("con bridge" if d.ip_bridge else "sin bridge"))
 
-    def _netcracker(self):
-        sel = self.tabla.selection()
-        segs = self._segs()
-        if sel and segs:
-            self.clipboard_clear()
-            self.clipboard_append(segs[self.tabla.index(sel[0])]["red"])
-        webbrowser.open(URL_NETCRACKER)
-        self.lbl_est.config(text="Netcracker abierto. Segmento copiado al portapapeles.")
-
     def _caso(self):
-        caso = URL_CASO_BRIDGE.get((self.rec or {}).get("red"))
-        if not caso:
-            messagebox.showinfo("Caso bridge", "Solo aplica a redes ONNET (TCO) y ATP (INCLA).")
+        """Botón «Bridge»: ONNET = enlace para crear el TCO + su plantilla + el número del TCO; ATP = solo el INCLA."""
+        from . import bridges
+        if not self.rec:
             return
-        webbrowser.open(caso[1])
-        n = simpledialog.askstring("Número de caso", "Número del %s generado:" % caso[0], parent=self)
-        if not n or not n.strip():
+        red = bridges.red_neutra(self.rec)
+        if red not in URL_CASO_BRIDGE:
+            messagebox.showinfo("Caso bridge", "Solo aplica a redes ONNET (TCO) y ATP (INCLA).", parent=self)
             return
+        n = DialogoBridge(self, self.rec, red).resultado
+        if n:
+            self._registrar_caso(n)
+
+    def _registrar_caso(self, n):
+        """El TCO / INCLA generado: al .txt (si existe) y a la pestaña Bridges (pendiente, para todo el equipo)."""
         hecho = []
         if self.rec.get("archivo"):
             from .plantilla import agregar_caso
@@ -841,6 +880,75 @@ class PanelPlantilla(tk.Frame):
 
 
 # ======================================================================================= HISTORIAL
+class DialogoBridge(tk.Toplevel):
+    """Caso bridge de red neutra. ONNET: enlace para crear el TCO (ServiceNow), la plantilla para pegar y el número
+    del TCO generado. ATP: solo el número del INCLA. self.resultado = número o None. `esperar=False` para pruebas."""
+
+    def __init__(self, padre, rec, red, esperar=True):
+        from . import bridges
+        super().__init__(padre)
+        self.resultado = None
+        tipo, url = URL_CASO_BRIDGE[red]
+        self.title("Caso bridge · %s (%s)" % (tipo, red))
+        self.configure(bg=C["bg"])
+        self.transient(padre.winfo_toplevel())
+        caja = tk.Frame(self, bg=C["bg"])
+        caja.pack(fill="both", expand=True, padx=ad.px(22), pady=ad.px(18))
+        tk.Label(caja, text="Caso bridge · %s" % red, bg=C["bg"], fg=C["txt"], font=(FONT, 12, "bold"),
+                 anchor="w").pack(fill="x")
+        self.t = None
+        if red == "ONNET":
+            enlace = tk.Label(caja, text="Crear el TCO en ServiceNow  ↗", bg=C["bg"], fg=C["acc"], cursor="hand2",
+                              font=(FONT, 10, "underline"), anchor="w")
+            enlace.pack(fill="x", pady=(6, 0))
+            enlace.bind("<Button-1>", lambda e: webbrowser.open(url))
+            tk.Label(caja, text=url, bg=C["bg"], fg=C["mut"], font=(FONT, 8), anchor="w").pack(fill="x")
+            tk.Label(caja, text="Plantilla para el TCO:", bg=C["bg"], fg=C["mut"], font=(FONT, 9, "bold"),
+                     anchor="w").pack(fill="x", pady=(10, 2))
+            self.texto = bridges.plantilla_tco(rec)
+            self.t = tk.Text(caja, height=10, width=58, bg=C["card2"], fg=C["txt"], relief="flat",
+                             font=("Consolas", 10), insertbackground=C["txt"], padx=8, pady=6)
+            self.t.insert("1.0", self.texto)
+            self.t.pack(fill="x")
+            fb = ad.Flujo(caja, C["bg"])
+            fb.pack(fill="x", pady=(6, 0))
+            BOTON(fb, "Copiar plantilla", self._copiar, True, 16).pack(side="left")
+        self.lbl = tk.Label(caja, text="", bg=C["bg"], fg=C["ok"], font=(FONT, 9), anchor="w")
+        self.lbl.pack(fill="x", pady=(4, 0))
+        tk.Label(caja, text="Número del %s generado:" % tipo, bg=C["bg"], fg=C["mut"], font=(FONT, 9, "bold"),
+                 anchor="w").pack(fill="x", pady=(8, 2))
+        self.e = tk.Entry(caja, bg=C["card2"], fg=C["txt"], relief="flat", font=(FONT, 12),
+                          insertbackground=C["txt"], highlightthickness=1, highlightbackground=C["line"])
+        self.e.pack(fill="x", ipady=5)
+        self.e.bind("<Return>", lambda e: self._aceptar())
+        b = ad.Flujo(caja, C["bg"])
+        b.pack(fill="x", pady=(12, 0))
+        BOTON(b, "Guardar en Bridges", self._aceptar, True, 18).pack(side="left")
+        BOTON(b, "Cerrar", self.destroy, False, 10).pack(side="left", padx=6)
+        self.protocol("WM_DELETE_WINDOW", self.destroy)
+        self.update_idletasks()
+        self.minsize(min(ad.px(480), self.winfo_screenwidth() - 40), self.winfo_reqheight())
+        if esperar:
+            self.grab_set()
+            self.e.focus_set()
+            self.wait_window()
+
+    def _copiar(self):
+        t = self.t.get("1.0", "end").rstrip("\n")
+        self.clipboard_clear()
+        self.clipboard_append(t)
+        self.update()
+        self.lbl.config(text="✔ Plantilla copiada", fg=C["ok"])
+
+    def _aceptar(self):
+        n = self.e.get().strip()
+        if not n:
+            self.lbl.config(text="Escriba el número del caso generado.", fg=C["err"])
+            return
+        self.resultado = n
+        self.destroy()
+
+
 class DialogoResultado(tk.Toplevel):
     """Estado de la solicitud (Exitosa / No exitosa / Escalamiento), su CAUSA (solo las de la red de la solicitud y
     las generales) y la OBSERVACION del PEM. Es lo que se escribe en SharePoint.
@@ -1399,7 +1507,7 @@ class PanelHistorial(tk.Frame):
         BOTON(b2, "Retomar como soporte…", self._retomar_soporte, False, 20).pack(side="left", padx=(0, 5))
         self.b_estado = BOTON(b2, "Más ▾", lambda: menu_mas(self.b_estado, [
             ("Marcar documentada / pendiente", self._alternar), ("Cambiar estado…", self._menu_estado),
-            ("Ver IPs libres", self._ips_libres), None, ("Eliminar", self._eliminar)]), False, 8)
+            ("Ver IPs libres", self._ips_libres)]), False, 8)      # el historial del PEM no se borra
         self.b_estado.pack(side="left")
         m, self.t = _tabla(self, self.COLS, (70, 85, 160, 62, 110, 100, 120, 170, 105, 130, 140, 100), alto=14)
         m.pack(fill="both", expand=True, pady=8)
@@ -1549,11 +1657,6 @@ class PanelHistorial(tk.Frame):
             self.sv.actualizar(k, documentada_en=datetime.now().isoformat(timespec="seconds"))
         self.refrescar()
 
-    def _eliminar(self):
-        k = self._clave()
-        if k and messagebox.askyesno("Eliminar", "¿Eliminar la solicitud %s del historial? (No borra el .txt)" % k):
-            self.sv.store.eliminar(k)
-            self.refrescar()
 
 
 # ======================================================================================= IP CAPA 2

@@ -434,6 +434,17 @@ def con_bridge(descripcion):
 # Fallas del aplicativo ACS (los mismos textos que pone el script de SecureCRT)
 ACS_NO_ENCONTRADA = "NO SE PUDO SACAR DATOS DEL CLIENTE MAC O SERIAL NO ENCONTRADA"
 ACS_MAL_APROVISIONADA = "ONT MAL APROVISIONADA, no se cuenta con los datos al cliente"
+ACS_RR_DIFERENTE = "LA CUENTA RR DE LA SOLICITUD NO CONCUERDA CON LA DEL ACS"
+ACS_NOMBRE_DIFERENTE = "EL NOMBRE DEL CLIENTE DE LA SOLICITUD NO CONCUERDA CON EL DEL ACS"
+FALLAS_ACS = (ACS_NO_ENCONTRADA, ACS_MAL_APROVISIONADA, ACS_RR_DIFERENTE, ACS_NOMBRE_DIFERENTE)
+
+# Observacion que va a SharePoint (y que se copia) en cada falla del ACS
+OBS_SERIAL = "Datos mal ingresados por el técnico"
+OBS_MAC = "Datos mal ingresados por el técnico u ONT mal activada. Se recomienda reiniciar de fábrica la ONT"
+OBS_SIN_CLIENTE = "ONT mal activada, no se encuentra la información del cliente para hacer el debido proceso"
+OBS_RR = "Cuenta RR enviada por el técnico no concuerda con la de ACS"
+OBS_NOMBRE = "Nombre del cliente enviado por el técnico no concuerda con el de ACS"
+CAUSA_DATOS = "Solicitud con Inconsistencia en Datos"
 
 
 _IP_ONT = re.compile(r"^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$")
@@ -460,17 +471,42 @@ def datos_acs_manual(ip_ont, serial, cliente, rr, mac=""):
 def motivo_acs(error):
     """El texto de la falla del ACS si el error es uno de esos; si no, ''."""
     t = str(error or "").strip()
-    for m in (ACS_NO_ENCONTRADA, ACS_MAL_APROVISIONADA):
+    for m in FALLAS_ACS:
         if t.upper().startswith(m.upper()):
             return m
     return ""
 
 
-def reporte_falla(texto_solicitud, error=""):
-    """Lo que se copia para reportar: el motivo del ACS (si lo es) + RR / REGIONAL / ALIADO."""
+def _no_sincronizada(propiedad_red):
+    r = (propiedad_red or "").upper()
+    if "ONNET" in r:
+        return "ONNET ONT No Sincronizada"
+    if "ATP" in r:
+        return "ATP ONT No Sincronizada"
+    return "Red Propia ONT No Sincronizada"
+
+
+def falla_acs_sp(error, texto_solicitud="", es_mac=False):
+    """Falla del ACS -> lo que se documenta en SharePoint: {'motivo','observacion','estado','causa'}; None si el
+    error no es del ACS. No encuentra la ONT (serial / MAC) y RR o nombre distintos = No exitosa por
+    inconsistencia en datos; la ONT sin datos del cliente = Escalamiento «ONT No Sincronizada» de su red."""
+    from . import estados
     m = motivo_acs(error)
+    if not m:
+        return None
+    if m == ACS_MAL_APROVISIONADA:
+        red = parsear_solicitud(texto_solicitud or "").get("propiedad_red", "")
+        return {"motivo": m, "observacion": OBS_SIN_CLIENTE, "estado": estados.ESCALAMIENTO,
+                "causa": _no_sincronizada(red)}
+    obs = {ACS_RR_DIFERENTE: OBS_RR, ACS_NOMBRE_DIFERENTE: OBS_NOMBRE}.get(m) or (OBS_MAC if es_mac else OBS_SERIAL)
+    return {"motivo": m, "observacion": obs, "estado": estados.NO_EXITOSA, "causa": CAUSA_DATOS}
+
+
+def reporte_falla(texto_solicitud, error="", es_mac=False):
+    """Lo que se copia para reportar: la observacion de la falla del ACS (si lo es) + RR / REGIONAL / ALIADO."""
+    f = falla_acs_sp(error, texto_solicitud, es_mac)
     datos = datos_reporte(texto_solicitud)
-    return "%s\n\n%s" % (m, datos) if m else datos
+    return "%s\n\n%s" % (f["observacion"], datos) if f else datos
 
 
 def datos_reporte(texto_solicitud):

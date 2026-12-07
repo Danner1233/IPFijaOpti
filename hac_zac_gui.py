@@ -28,7 +28,7 @@ from datetime import datetime
 from tkinter import ttk, messagebox
 
 from hac_zac import adaptable as ad
-from hac_zac import cola, panel, panel_centro, sesion, plantilla as plt
+from hac_zac import cola, estados, panel, panel_centro, sesion, plantilla as plt
 from hac_zac.rutas import data_dir
 from hac_zac.servicio import Servicio
 
@@ -210,7 +210,7 @@ class App(tk.Tk):
             self._latir()                                          # avisa que esta ventana esta viva y recibe casos
 
         self.protocol("WM_DELETE_WINDOW", self._cerrar)
-        # Presencia del equipo: cada clic, tecla o rueda en la app cuenta como "en linea" (5 min sin uso = ausente).
+        # Presencia del equipo: el uso del computador (o de la app) cuenta como "en linea" (5 min sin uso = ausente).
         self._ultima_actividad = datetime.now()
         for ev in ("<KeyPress>", "<ButtonPress>", "<MouseWheel>"):
             self.bind_all(ev, self._actividad, add="+")
@@ -285,7 +285,8 @@ class App(tk.Tk):
         if carpeta and nombre:
             from hac_zac import presencia
 
-            def trabajo(ultima=self._ultima_actividad, ocupado=bool(self.corriendo), pausa=presencia.mi_pausa()):
+            def trabajo(ultima=presencia.ultima_actividad(self._ultima_actividad), ocupado=bool(self.corriendo),
+                        pausa=presencia.mi_pausa()):
                 try:
                     from hac_zac import horas_extra, reparto_equipo
                     caso = self._mi_caso(nombre)
@@ -295,7 +296,7 @@ class App(tk.Tk):
                         extra = horas_extra.mi_extra()
                     reg = presencia.publicar(carpeta, nombre, ultima, ocupado, pausa=pausa, caso=caso, extra=extra,
                                              descanso=self.sv.ajustes.get("mi_descanso"),
-                                             tiempo=self._tiempo_caso(caso))
+                                             tiempo=self._tiempo_caso(caso), soporte=self.sv.soporte_abierto())
                     self._publicado = datetime.now()
                     from hac_zac import reportes
                     reportes.seguir_conexion(carpeta, nombre, "pausa" if pausa else reg["estado"])
@@ -385,6 +386,8 @@ class App(tk.Tk):
         self._pegada()
         self._mostrar(self.v_form)
         self.lbl_err.config(text="Retomada como soporte: revise los datos y pulse «Iniciar proceso».")
+        if not self.demo:
+            self._publicar_presencia()        # el equipo la ve «Retomando cuenta» y el admin no le asigna
 
     def _alternar_extra(self):
         """Horas extra voluntarias: empezar (motivo + tiempo; mientras duren puede recibir) o terminarlas."""
@@ -468,7 +471,8 @@ class App(tk.Tk):
             elif not pub or (ahora - pub).total_seconds() > presencia.DESCONECTADO_S:
                 estado, ayuda = "desconectado", "sin sincronizar"
             else:
-                estado = presencia.estado_propio(self._ultima_actividad, bool(self.corriendo), ahora)
+                estado = presencia.estado_propio(presencia.ultima_actividad(self._ultima_actividad, ahora),
+                                                 bool(self.corriendo), ahora)
                 ayuda = ""
             if carpeta and nombre and not self.demo:
                 presencia.cerrar_pausa_vencida(carpeta, nombre, ahora)     # se cumplio: al reporte
@@ -482,8 +486,9 @@ class App(tk.Tk):
                 texto, color = presencia.texto_pausa(pausa), C["warn"]
             elif estado == "en_linea":
                 caso = self._mi_caso(nombre)
-                clave, texto = presencia.situacion(estado, caso, None, turnos.situacion(franja, ahora), extra)
-                color = {"en_proceso": C["acc"], "fuera_turno": C["mut"], "extra": C["acc"]}.get(clave, C["ok"])
+                clave, texto = presencia.situacion(estado, caso, None, turnos.situacion(franja, ahora), extra,
+                                                   soporte=self.sv.soporte_abierto())
+                color = {"en_proceso": C["acc"], "soporte": C["acc"], "fuera_turno": C["mut"], "extra": C["acc"]}.get(clave, C["ok"])
                 if turnos.texto(franja, ahora):
                     texto += "  ·  " + turnos.texto(franja, ahora)
                 self._avisar_salida(franja, caso, ahora)
@@ -1054,7 +1059,7 @@ class App(tk.Tk):
                               font=(SERIF, 17, "bold"), anchor="w", justify="left")
         self.l_msg.pack(fill="x")
         self.l_sub = tk.Label(txt, text="", bg=C["card"], fg=C["mut"],
-                              font=(FONT, 10), anchor="w")
+                              font=(FONT, 10), anchor="w", justify="left")
         self.l_sub.pack(fill="x", pady=(4, 0))
 
         self.barra = ttk.Progressbar(card, style="Barra.Horizontal.TProgressbar",
@@ -1112,6 +1117,9 @@ class App(tk.Tk):
                     ancho=16).pack(side="left")
         self._boton(self.fila_fallo, "Copiar datos para reportar", self._copiar_reporte_fallo, primario=False,
                     ancho=24).pack(side="left")
+        # falla del ACS (no encuentra la ONT, sin datos del cliente, RR o nombre distintos): se cierra de una en SP
+        self.b_sp_falla = self._boton(self.fila_fallo, "Documentar en SP", self._documentar_falla_acs, ancho=30)
+        self._falla_acs = None
         self.l_copia = tk.Label(self.fila_fallo, text="", bg=C["card"], fg=C["ok"], font=(FONT, 9))
         self.l_copia.pack(side="left")
         self._boton(pie, "Cancelar", self._cancelar, primario=False,
@@ -1125,9 +1133,44 @@ class App(tk.Tk):
     def _mostrar_fallo(self, si):
         if si:
             self.l_copia.config(text="")
+            f = self._falla_acs
+            if f:
+                self.b_sp_falla.config(text="Documentar en SP: %s" % estados.a_sp(f["estado"]))
+                self.b_sp_falla.pack(side="left", before=self.l_copia)
+            else:
+                self.b_sp_falla.pack_forget()
             self.fila_fallo.pack(fill="x", padx=28, pady=(4, 6), before=self.cont_pasos)
         else:
             self.fila_fallo.pack_forget()
+
+    def _es_mac_run(self):
+        try:
+            return tipo_valor(self.e_valor.get()) == "MAC"
+        except Exception:
+            return False
+
+    def _documentar_falla_acs(self):
+        """Falla del ACS: la solicitud queda No exitosa / Escalamiento en SharePoint con su causa y SOLO la
+        observacion (sin RR / regional / aliado), se termina y queda en el Historial."""
+        f, rec = self._falla_acs, self.rec_actual
+        if not f:
+            return
+        if not (rec and rec.get("key")):
+            messagebox.showinfo("Documentar en SP", "La solicitud no tiene ID ni cuenta RR: no se puede documentar.",
+                                parent=self)
+            return
+        if not messagebox.askokcancel(
+                "Documentar en SharePoint",
+                "La solicitud %s quedará en SharePoint como «%s» · %s.\n\nObservación:\n%s\n\n¿Continuar?" % (
+                    rec.get("id") or rec.get("key"), estados.a_sp(f["estado"]), f["causa"], f["observacion"]),
+                parent=self):
+            return
+        nuevo = self.sv.aplicar_resultado(rec["key"], f["estado"], f["causa"], f["observacion"])
+        if not nuevo:
+            return
+        self._abrir_solicitud(nuevo)
+        if self.v_res._cerrar_sin_forms(preguntar=False):
+            self._falla_acs = None
 
     def _texto_sol_run(self):
         return self.t_sol.get("1.0", "end").strip()
@@ -1146,7 +1189,7 @@ class App(tk.Tk):
     def _copiar_reporte_fallo(self):
         """RR / REGIONAL / ALIADO; si fallo el ACS, con su motivo arriba (MAC o serial no encontrada / ONT mal
         aprovisionada)."""
-        datos = plt.reporte_falla(self._texto_sol_run(), getattr(self, "_error_fallo", ""))
+        datos = plt.reporte_falla(self._texto_sol_run(), getattr(self, "_error_fallo", ""), self._es_mac_run())
         self._copiar_portapapeles(datos, "✔ Copiado: " + " · ".join(l for l in datos.split("\n") if l))
 
     NAVEGADORES = (("chrome", "Chrome"), ("edge", "Microsoft Edge"), ("firefox", "Firefox (si está instalado)"))
@@ -1317,7 +1360,7 @@ class App(tk.Tk):
         self.txt_log.config(state="normal")
         self.txt_log.delete("1.0", "end")
         for l in e.get("log", [])[-120:]:
-            self.txt_log.insert("end", "%s  %s\n" % (l.get("t", ""), l.get("m", "")))
+            self.txt_log.insert("end", "%s\n" % l.get("m", ""))
         self.txt_log.see("end")
         self.txt_log.config(state="disabled")
 
@@ -1361,10 +1404,12 @@ class App(tk.Tk):
             self.attributes("-topmost", False)
             self._marcar_pasos(paso, "error")
             self._error_fallo = e.get("error") or ""
-            motivo = plt.motivo_acs(self._error_fallo)
-            if motivo:                      # fallo del ACS: el motivo en grande y RR / REGIONAL / ALIADO debajo
-                self.l_msg.config(text=motivo, fg=C["err"])
-                self.l_sub.config(text=plt.datos_reporte(self._texto_sol_run()))
+            self._falla_acs = plt.falla_acs_sp(self._error_fallo, self._texto_sol_run(), self._es_mac_run())
+            if self._falla_acs:             # fallo del ACS: el motivo en grande, la observacion y RR / REGIONAL / ALIADO
+                acs = [l for l in self._error_fallo.splitlines() if l.startswith("ACS: ")]
+                self.l_msg.config(text=self._falla_acs["motivo"], fg=C["err"])
+                self.l_sub.config(text="\n".join([self._falla_acs["observacion"], ""]
+                                                 + plt.datos_reporte(self._texto_sol_run()).splitlines() + acs))
             else:
                 self.l_msg.config(text="El proceso se detuvo", fg=C["err"])
                 self.l_sub.config(text=(e.get("error") or "")[:300])
@@ -1381,6 +1426,7 @@ class App(tk.Tk):
             self.corriendo = False
             self.attributes("-topmost", False)
             self._error_fallo = ""
+            self._falla_acs = None
             self.l_msg.config(text="Proceso cancelado")
             self.l_sub.config(text="")
             self._pill("Cancelado", C["warn"])

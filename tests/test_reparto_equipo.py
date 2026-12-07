@@ -85,7 +85,7 @@ class PruebasEstadoPublicacion(unittest.TestCase):
 
     def test_al_dia(self):
         R.publicar(self.d, ROSTER, "Danner Arias", AHORA)
-        self.assertEqual(R.estado_publicacion(self.d, ROSTER, AHORA + timedelta(minutes=2)), ("ok", 2, []))
+        self.assertEqual(R.estado_publicacion(self.d, ROSTER, AHORA + timedelta(minutes=1)), ("ok", 1, []))
 
     def test_detenido_y_recien_agregado(self):
         R.publicar(self.d, ROSTER[:1], "Danner Arias", AHORA)

@@ -25,8 +25,8 @@ class PanelBridges(tk.Frame):
         tk.Label(self, text="Bridges pendientes (TCO / INCLA)", bg=P.C["bg"], fg=P.C["txt"],
                  font=(P.SERIF, 17, "bold")).pack(anchor="w")
         P._ayuda(self, "Cuentas de red neutra con bridge que se cerraron Exitosas pero tienen el caso abierto: TCO "
-                 "(ONNET, ServiceNow) o INCLA (ATP, JIRA). Se registran solas al escribir el número en «Más ▸ Caso "
-                 "bridge». Lo ve todo el equipo. Seleccione uno para ver los datos de la ONT y el direccionamiento.")
+                 "(ONNET, ServiceNow) o INCLA (ATP, JIRA). Se registran solas al escribir el número en el botón «Bridge» de "
+                 "la plantilla. Lo ve todo el equipo. Seleccione uno para ver los datos de la ONT y el direccionamiento.")
         f = P.ad.Flujo(self, P.C["bg"], hueco=6)
         f.pack(fill="x")
         self.q = P._entry(f, width=26)

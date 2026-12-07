@@ -25,7 +25,7 @@ from . import cola, turnos
 
 VIGENTE_MIN = 10            # (compatibilidad) lista publicada vigente
 LIDER_S = 90                # si el admin que reparte no da una vuelta en 90 s, otro admin toma el reparto
-RESPALDO_MIN = 5            # si ningun admin reparte en 5 min, los PEM en turno se autoasignan (si se permite)
+RESPALDO_MIN = 2            # si ningun admin reparte en 2 min, los PEM en turno se autoasignan (si se permite)
 MAX_HORAS = 24              # solicitudes abiertas mas viejas que esto no bloquean a nadie
 NOTA_LIBERO = "libero la solicitud"
 
@@ -179,11 +179,13 @@ def plan(items, roster, presencia_por_nombre, ahora=None, extra=(), ritmo=None, 
 
 
 def presencia_por_nombre(carpeta_equipo, ahora=None):
-    """{nombre plano: 'en_linea'|'ausente'|'desconectado'} desde la carpeta del equipo."""
+    """{nombre plano: 'en_linea'|'ausente'|'desconectado'|'soporte'} desde la carpeta del equipo.
+    'soporte' = retomo una cuenta como soporte: no se le asigna hasta que la documente."""
     from . import presencia
     if not carpeta_equipo:
         return {}
-    return {_plano(r["nombre"]): r["estado"] for r in presencia.equipo(carpeta_equipo, ahora)}
+    return {_plano(r["nombre"]): ("soporte" if r.get("soporte") and r["estado"] == "en_linea" else r["estado"])
+            for r in presencia.equipo(carpeta_equipo, ahora)}
 
 
 def extras_por_nombre(carpeta_equipo, ahora=None):

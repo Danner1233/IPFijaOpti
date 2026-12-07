@@ -149,6 +149,65 @@ def fecha_corta(iso):
     return d.strftime("%d/%m/%Y %H:%M") if d else "—"
 
 
+def _sol(rec):
+    from . import plantilla as pl
+    try:
+        return pl.parsear_solicitud(rec.get("txt_sol", "")) if (rec or {}).get("txt_sol") else {}
+    except Exception:
+        return {}
+
+
+def red_neutra(rec):
+    """'ONNET' / 'ATP' si la solicitud es de red neutra (por el Capa 2 que encontro el script o, si aun no corre,
+    por PROPIEDAD RED de la solicitud); '' si es de Claro u otra."""
+    red = str((rec or {}).get("red") or "").upper()
+    if red in TIPO:
+        return red
+    p = (_sol(rec).get("propiedad_red") or "").upper()
+    if "ONNET" in p:
+        return "ONNET"
+    if "ATP" in p:
+        return "ATP"
+    return ""
+
+
+def ids_red_neutra(rec):
+    """{'red','reserva','servicio'} de la solicitud de red neutra (ID RESERVA / ID SERVICIO de su red)."""
+    red = red_neutra(rec)
+    s = _sol(rec)
+    k = red.lower()
+    return {"red": red, "reserva": s.get("id_reserva_" + k, "") if red else "",
+            "servicio": s.get("id_servicio_" + k, "") if red else ""}
+
+
+def plantilla_tco(rec):
+    """Plantilla para crear el TCO de bridge (ONNET) con lo de la solicitud y de la ONT (ACS / script)."""
+    from . import plantilla as pl
+    rec = rec or {}
+    s = _sol(rec)
+    try:
+        acs = pl.parsear_acs(rec.get("txt_acs", "")) if rec.get("txt_acs") else {}
+    except Exception:
+        acs = {}
+    op = rec.get("operacion") or {}
+    e = op.get("entrada") or {}
+    rr = re.sub(r"\D", "", str(rec.get("rr") or s.get("rr") or acs.get("rr") or "").split(".")[0])
+    serial = rec.get("serial") or e.get("sn") or acs.get("serial") or ""
+    ip = rec.get("ip_ont") or e.get("ont_ip") or acs.get("ip") or ""
+    olt = rec.get("capa2") or op.get("capa2_nombre") or ""
+    return "\n".join([
+        "CTA-RR/%s/CONFIGURACIÓN MODO BRIDGE" % rr,
+        "",
+        "Cuenta RR: %s" % rr,
+        "OT: %s" % (s.get("ot") or ""),
+        "ProductId: %s" % (s.get("id_servicio_onnet") or ""),
+        "Serial number : %s" % serial,
+        "Product class:  %s" % (acs.get("product_class") or ""),
+        "OLT: %s" % olt,
+        "IP: %s" % ip,
+    ])
+
+
 def datos_de_solicitud(rec, datos_plantilla, numero, quien):
     """Lo que se guarda de la solicitud abierta al registrar su TCO/INCLA."""
     from . import plantilla as pl
@@ -164,7 +223,7 @@ def datos_de_solicitud(rec, datos_plantilla, numero, quien):
         direc = pl.construir_direccionamiento(d) if d.ip else ""
     except Exception:
         direc = ""
-    return {"numero": numero, "red": rec.get("red", ""), "solicitud": rec.get("id") or rec.get("key", ""), "rr": rr,
+    return {"numero": numero, "red": rec.get("red", "") or red_neutra(rec), "solicitud": rec.get("id") or rec.get("key", ""), "rr": rr,
             "cliente": rec.get("cliente") or sol.get("cliente", ""), "ont": pl.con_bridge(desc),
             "serial": rec.get("serial") or sol.get("serial_ont", ""), "mac": rec.get("mac") or sol.get("mac_ont", ""),
             "ip": d.ip, "ip_bridge": d.ip_bridge, "mascara_bridge": d.mascara_bridge,

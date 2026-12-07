@@ -1593,6 +1593,9 @@ def solo_ascii(texto):
 # Fallas del aplicativo ACS (Support Portal): el texto exacto que pide el equipo + RR / REGIONAL / ALIADO.
 ACS_NO_ENCONTRADA = "NO SE PUDO SACAR DATOS DEL CLIENTE MAC O SERIAL NO ENCONTRADA"
 ACS_MAL_APROVISIONADA = "ONT MAL APROVISIONADA, no se cuenta con los datos al cliente"
+# Filtro: lo que dice la solicitud del tecnico contra lo que trae la ONT en el ACS
+ACS_RR_DIFERENTE = "LA CUENTA RR DE LA SOLICITUD NO CONCUERDA CON LA DEL ACS"
+ACS_NOMBRE_DIFERENTE = "EL NOMBRE DEL CLIENTE DE LA SOLICITUD NO CONCUERDA CON EL DEL ACS"
 
 
 class PortalNoEncontrado(Exception):
@@ -1616,6 +1619,31 @@ def datos_reporte_sol(txt_sol):
 
 def falla_acs(motivo, txt_sol):
     return "{}\n\n{}".format(motivo, datos_reporte_sol(txt_sol))
+
+
+def _palabras(texto):
+    t = solo_ascii(texto or "")
+    if not isinstance(t, str):
+        t = t.decode("ascii", "ignore")
+    return re.sub(r"[^A-Z0-9]+", " ", t.upper()).split()
+
+
+def cliente_no_concuerda(txt_sol, nombre_acs, rr_acs):
+    """'' si la solicitud concuerda con la ONT; si no, el motivo (RR o nombre).
+    RR: el mismo numero. Nombre: sin mayusculas ni tildes, la primera palabra de uno esta en el otro
+    (DANNER / DANNER ARIAS / ARIAS DANNER pasan; JOSE contra DANNER ARIAS no). Sin dato en la solicitud no se mira."""
+    t = solo_ascii(txt_sol or "")
+    if not isinstance(t, str):
+        t = t.decode("ascii", "ignore")
+    rr_sol = re.sub(r"\D", "", _campo_sol(t, r"CUENTA\s*RR:[ \t]*(.*)").split(".")[0])
+    rr_ont = re.sub(r"\D", "", str(rr_acs or "").split(".")[0])
+    if rr_sol and rr_ont and rr_sol.lstrip("0") != rr_ont.lstrip("0"):
+        return ACS_RR_DIFERENTE
+    sol = _palabras(_campo_sol(t, r"NOMBRE CLIENTE:[ \t]*(.*)"))
+    ont = _palabras(nombre_acs)
+    if sol and ont and sol[0] not in ont and ont[0] not in sol:
+        return ACS_NOMBRE_DIFERENTE
+    return ""
 
 
 NAVEGADORES_ACS = ("auto", "chrome", "edge", "firefox")
@@ -1746,6 +1774,13 @@ def pedir_datos_ont():
         UI.log("Portal incompleto. IP: {} | Serial: {} | Cliente: {} | RR (mycust04): {}".format(
             ont_ip, sn_ont, nombre, rr), "warn")
         raise ProcesoError(falla_acs(ACS_MAL_APROVISIONADA, txt_sol))
+
+    if not manual:
+        # Filtro: la RR y el nombre de la solicitud deben ser los de la ONT (antes de tocar los equipos)
+        motivo = cliente_no_concuerda(txt_sol, nombre, rr)
+        if motivo:
+            UI.log("La solicitud no concuerda con el ACS. Cliente: {} | RR: {}".format(solo_ascii(nombre), solo_ascii(rr)), "warn")
+            raise ProcesoError("{}\n\nACS: {} / RR {}".format(falla_acs(motivo, txt_sol), solo_ascii(nombre), solo_ascii(rr)))
 
     RES.update({
         "cliente": nombre,

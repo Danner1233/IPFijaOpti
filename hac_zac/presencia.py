@@ -2,8 +2,9 @@
 """Quien esta en linea en el equipo, sin servidor: cada aplicacion deja su estado en una carpeta compartida
 (OneDrive / SharePoint sincronizada en todos los PC) y lee la de los demas.
 
-* ACTIVO   : uso la aplicacion (clic, tecla o rueda) en los ultimos 5 minutos, o tiene un proceso corriendo.
-* AUSENTE  : la aplicacion esta abierta pero lleva 5 minutos sin uso.
+* ACTIVO   : uso el COMPUTADOR (mouse o teclado, en cualquier programa) en los ultimos 5 minutos, o tiene un
+             proceso corriendo.
+* AUSENTE  : la aplicacion esta abierta pero el computador lleva 5 minutos sin uso.
 * EN PAUSA : el mismo PEM se puso en pausa (razon opcional y tiempo); vuelve solo al cumplirse.
 * DESCONECTADO: su archivo no se actualiza hace mas de 3 minutos (aplicacion cerrada, PC apagado o sin red).
 
@@ -16,7 +17,7 @@ import re
 import socket
 from datetime import datetime
 
-AUSENTE_S = 5 * 60          # 5 minutos sin usar la app
+AUSENTE_S = 5 * 60          # 5 minutos sin usar el computador
 DESCONECTADO_S = 3 * 60     # archivo sin actualizar (la app escribe cada 60 s; OneDrive puede tardar)
 TICK_MAX_S = 120            # si el PC durmio, no se suman horas de golpe
 
@@ -70,6 +71,32 @@ def limpiar_copias(carpeta_equipo, nombre):
         except OSError:
             pass
     return n
+
+
+def ultimo_uso_pc(ahora=None):
+    """Cuando se uso por ultima vez el computador (mouse o teclado en cualquier programa), por GetLastInputInfo
+    de Windows. None si no se puede saber (otro sistema)."""
+    import ctypes
+    from datetime import timedelta
+    try:
+        class LASTINPUTINFO(ctypes.Structure):
+            _fields_ = [("cbSize", ctypes.c_uint), ("dwTime", ctypes.c_uint)]
+        info = LASTINPUTINFO()
+        info.cbSize = ctypes.sizeof(info)
+        if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(info)):
+            return None
+        ms = (ctypes.windll.kernel32.GetTickCount() - info.dwTime) & 0xFFFFFFFF
+    except Exception:
+        return None
+    return (ahora or datetime.now()) - timedelta(milliseconds=ms)
+
+
+def ultima_actividad(en_app, ahora=None):
+    """La mas reciente entre el uso de la app y el uso del computador."""
+    pc = ultimo_uso_pc(ahora)
+    if en_app and pc:
+        return max(en_app, pc)
+    return pc or en_app
 
 
 def estado_propio(ultima_actividad, ocupado, ahora):
@@ -152,7 +179,7 @@ def texto_pausa(pausa):
 
 
 def publicar(carpeta_equipo, nombre, ultima_actividad, ocupado, ahora=None, pausa=None, caso="", extra=None,
-             descanso=None, tiempo=None):
+             descanso=None, tiempo=None, soporte=None):
     """Escribe mi estado y suma mis minutos en linea de hoy. Devuelve el registro escrito.
     Si hay dos ventanas abiertas en este PC (script y centro de control), se toma la actividad mas reciente y el
     tiempo no se cuenta doble (se suma desde el ultimo 'tick' guardado, no por ventana)."""
@@ -178,6 +205,8 @@ def publicar(carpeta_equipo, nombre, ultima_actividad, ocupado, ahora=None, paus
         reg["caso"] = str(caso)                 # solicitud en proceso (para que el equipo vea quien trabaja)
         if isinstance(tiempo, dict) and tiempo.get("desde"):    # desde cuando corre y su limite (alerta al admin)
             reg["tiempo"] = {k: tiempo.get(k, "") for k in ("desde", "limite", "red")}
+    if isinstance(soporte, dict) and (soporte.get("rr") or soporte.get("id")):     # retomada como soporte
+        reg["soporte"] = {"id": str(soporte.get("id") or ""), "rr": str(soporte.get("rr") or "")}
     pausa = pausa_vigente(pausa, ahora)
     if pausa:
         reg["pausa"] = {"hasta": pausa.get("hasta", ""), "razon": pausa.get("razon", "")}
@@ -224,7 +253,9 @@ def equipo(carpeta_equipo, ahora=None):
                     "en_linea_hoy_min": int((r.get("en_linea_hoy_s") or 0) / 60) if hoy else 0,
                     "pausa": pausa, "caso": r.get("caso") or "", "extra": extra,
                     "tiempo": r.get("tiempo") if r.get("caso") and isinstance(r.get("tiempo"), dict) else None,
-                    "descanso": r.get("descanso") if isinstance(r.get("descanso"), dict) else None})
+                    "descanso": r.get("descanso") if isinstance(r.get("descanso"), dict) else None,
+                    "soporte": r.get("soporte") if estado != "desconectado" and isinstance(r.get("soporte"), dict)
+                    else None})
     # Una fila por persona: si hay copias en conflicto de OneDrive, vale la MAS RECIENTE.
     unico = {}
     for x in out:
@@ -286,7 +317,12 @@ def hace(iso, ahora=None):
 ETIQUETA = {"en_linea": "● Activo", "ausente": "◐ Ausente", "desconectado": "○ Desconectado", "pausa": "⏸ En pausa"}
 
 
-def situacion(estado, caso="", pausa=None, turno=None, extra=None, tiempo=None):
+def texto_soporte(soporte):
+    s = soporte or {}
+    return "↺ Retomando cuenta %s" % (s.get("rr") or s.get("id") or "")
+
+
+def situacion(estado, caso="", pausa=None, turno=None, extra=None, tiempo=None, soporte=None):
     """Lo que se muestra del PEM en Equipo/Admin: (clave, texto).
     en_proceso / disponible (activo con o sin solicitud), cierre (ultimo minuto del turno: ya no recibe),
     extra (horas extra voluntarias: recibe), fuera_turno, pausa, ausente, desconectado.
@@ -295,6 +331,8 @@ def situacion(estado, caso="", pausa=None, turno=None, extra=None, tiempo=None):
         return "desconectado", ETIQUETA["desconectado"] + (" · con la %s" % caso if caso else "")
     if estado == "pausa" or pausa:
         return "pausa", texto_pausa(pausa or {})
+    if soporte:                                 # retomo una cuenta como soporte: no recibe hasta documentarla
+        return "soporte", texto_soporte(soporte) + (" · ausente" if estado == "ausente" else "")
     if estado == "ausente":
         return "ausente", ETIQUETA["ausente"] + (" · con la %s" % caso if caso else "")
     if caso:

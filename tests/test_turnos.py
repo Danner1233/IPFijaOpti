@@ -108,11 +108,11 @@ class PruebasQuienReparte(Base):
         R.guardar_roster(self.eq, ROSTER)
         t = a(LUNES, 9)
         R.publicar(self.eq, ROSTER, "Danner", t)
-        self.assertFalse(R.respaldo_activo(self.eq, "Ana", t + timedelta(minutes=2)), "hay admin repartiendo")
-        self.assertTrue(R.respaldo_activo(self.eq, "Ana", t + timedelta(minutes=6)))
-        self.assertFalse(R.respaldo_activo(self.eq, "Beto", t + timedelta(minutes=6)), "Beto no esta en turno")
+        self.assertFalse(R.respaldo_activo(self.eq, "Ana", t + timedelta(minutes=1)), "hay admin repartiendo")
+        self.assertTrue(R.respaldo_activo(self.eq, "Ana", t + timedelta(minutes=2)))
+        self.assertFalse(R.respaldo_activo(self.eq, "Beto", t + timedelta(minutes=3)), "Beto no esta en turno")
         R.publicar(self.eq, ROSTER, "Danner", t, respaldo=False)
-        self.assertFalse(R.respaldo_activo(self.eq, "Ana", t + timedelta(minutes=6)), "el admin apago el respaldo")
+        self.assertFalse(R.respaldo_activo(self.eq, "Ana", t + timedelta(minutes=3)), "el admin apago el respaldo")
 
     def test_sin_archivo_hay_respaldo_si_esta_en_la_lista(self):
         R.guardar_roster(self.eq, ROSTER)

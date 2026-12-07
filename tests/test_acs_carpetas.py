@@ -61,9 +61,11 @@ class PruebasVentana(unittest.TestCase):
     def test_copiar_con_motivo(self):
         err = P.ACS_NO_ENCONTRADA + "\n\n" + DATOS
         self.assertEqual(P.motivo_acs(err), P.ACS_NO_ENCONTRADA)
-        self.assertEqual(P.reporte_falla(SOLICITUD, err), P.ACS_NO_ENCONTRADA + "\n\n" + DATOS)
+        # lo que se copia: la observacion (no el titulo) + RR / REGIONAL / ALIADO
+        self.assertEqual(P.reporte_falla(SOLICITUD, err), P.OBS_SERIAL + "\n\n" + DATOS)
+        self.assertEqual(P.reporte_falla(SOLICITUD, err, es_mac=True), P.OBS_MAC + "\n\n" + DATOS)
         self.assertEqual(P.reporte_falla(SOLICITUD, P.ACS_MAL_APROVISIONADA),
-                         P.ACS_MAL_APROVISIONADA + "\n\n" + DATOS)
+                         P.OBS_SIN_CLIENTE + "\n\n" + DATOS)
 
     def test_otra_falla_solo_los_datos(self):
         self.assertEqual(P.motivo_acs("No se pudo identificar la IP del Capa 3"), "")
