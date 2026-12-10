@@ -209,3 +209,7 @@ Agente de IA que responde a técnicos (y luego por WhatsApp): lee el estado de l
   `en_mi_descanso`) el encabezado muestra el botón; `saltar_descanso` → presencia `sin_descanso` (vale hasta recibir la
   siguiente o 5 min) → `reparto_equipo.sin_descanso_por_nombre` / `en_descanso(saltan=)`. A gusto: sin pulsarlo descansa.
   El subtítulo del encabezado se oculta si no cabe (`App._ajustar_subtitulo`). Prueba: test_asignarme_ya.
+- Nombre flexible (2026-12-10): `nombres_relacionados` en el script reemplaza la regla de la 1.a palabra: sin mayusculas,
+  tildes, signos ni relleno (DE, SAS, LTDA...), pegados iguales o uno dentro del otro, una palabra de 4+ dentro del otro,
+  mismo inicio (5+), errores de 1-2 letras / 75 %, otro orden, siglas. Solo frena si no hay nada en comun; la RR sigue exacta.
+  Caso real: INSTITUTONEUROCIENCIASDE / INSTITUTON EUROCIENCIAS. Prueba: test_mejoras_acs_bridge.

@@ -1628,10 +1628,74 @@ def _palabras(texto):
     return re.sub(r"[^A-Z0-9]+", " ", t.upper()).split()
 
 
+# Palabras que no cuentan al comparar nombres (relleno y tipo de empresa). Letras sueltas tampoco (S.A.S -> S A S).
+RELLENO_NOMBRE = set("DE DEL LA LAS LOS EL Y E EN SAS SA LTDA EU EIRL SCA SC CIA".split())
+
+
+def _limpio(texto):
+    return [w for w in _palabras(texto) if len(w) > 1 and w not in RELLENO_NOMBRE]
+
+
+def _distancia(a, b):
+    """Letras a cambiar, quitar o poner para pasar de a a b (Levenshtein; sin difflib: SecureCRT es minimo)."""
+    a, b = a[:80], b[:80]
+    previa = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        fila = [i]
+        for j, cb in enumerate(b, 1):
+            fila.append(min(previa[j] + 1, fila[j - 1] + 1, previa[j - 1] + (ca != cb)))
+        previa = fila
+    return previa[-1]
+
+
+def _parecidas(a, b, minimo=0.75):
+    if not a or not b:
+        return False
+    d = _distancia(a, b)
+    return d <= (1 if min(len(a), len(b)) <= 5 else 2) or 1.0 - float(d) / max(len(a), len(b)) >= minimo
+
+
+def nombres_relacionados(nombre_sol, nombre_acs):
+    """True si el nombre que envio el tecnico y el del ACS son del mismo cliente aunque esten escritos distinto:
+    mayusculas/minusculas, tildes, puntos, guiones, espacios de mas o de menos (INSTITUTONEUROCIENCIASDE /
+    INSTITUTON EUROCIENCIAS), palabras de relleno (DE, LA, SAS, LTDA...), nombre cortado, palabras de mas o de menos,
+    otro orden, errores de 1-2 letras o siglas. Solo es False si no tienen NADA en comun (JOSE / DANNER ARIAS)."""
+    a, b = _limpio(nombre_sol), _limpio(nombre_acs)
+    if not a or not b:
+        return True
+    ja, jb = "".join(a), "".join(b)
+    corto, largo = (ja, jb) if len(ja) <= len(jb) else (jb, ja)
+    if corto == largo or (len(corto) >= 3 and corto in largo):          # pegados: iguales o uno dentro del otro
+        return True
+    for w in a:                                                          # una palabra de uno dentro del otro
+        if len(w) >= 4 and w in jb:
+            return True
+    for w in b:
+        if len(w) >= 4 and w in ja:
+            return True
+    n = 0                                                                # empiezan igual
+    while n < len(corto) and corto[n] == largo[n]:
+        n += 1
+    if n >= 5:
+        return True
+    if _parecidas(ja, jb) or _parecidas(corto, largo[:len(corto) + 2]):   # errores de escritura / nombre cortado
+        return True
+    if sorted(a) == sorted(b) or _parecidas("".join(sorted(a)), "".join(sorted(b))):   # otro orden
+        return True
+    for x in a:                                                          # una palabra casi igual (1-2 letras)
+        for y in b:
+            if len(x) >= 4 and len(y) >= 4 and _parecidas(x, y, 0.8):
+                return True
+    for siglas, otro in (("".join(w[0] for w in a), jb), ("".join(w[0] for w in b), ja)):   # siglas: INC
+        if len(siglas) >= 2 and (otro == siglas or otro.startswith(siglas) and len(otro) <= len(siglas) + 1):
+            return True
+    return False
+
+
 def cliente_no_concuerda(txt_sol, nombre_acs, rr_acs):
     """'' si la solicitud concuerda con la ONT; si no, el motivo (RR o nombre).
-    RR: el mismo numero. Nombre: sin mayusculas ni tildes, la primera palabra de uno esta en el otro
-    (DANNER / DANNER ARIAS / ARIAS DANNER pasan; JOSE contra DANNER ARIAS no). Sin dato en la solicitud no se mira."""
+    RR: el mismo numero (obligatorio). Nombre: basta con que esten relacionados (`nombres_relacionados`).
+    Sin dato en la solicitud o en el ACS no se mira."""
     t = solo_ascii(txt_sol or "")
     if not isinstance(t, str):
         t = t.decode("ascii", "ignore")
@@ -1639,9 +1703,7 @@ def cliente_no_concuerda(txt_sol, nombre_acs, rr_acs):
     rr_ont = re.sub(r"\D", "", str(rr_acs or "").split(".")[0])
     if rr_sol and rr_ont and rr_sol.lstrip("0") != rr_ont.lstrip("0"):
         return ACS_RR_DIFERENTE
-    sol = _palabras(_campo_sol(t, r"NOMBRE CLIENTE:[ \t]*(.*)"))
-    ont = _palabras(nombre_acs)
-    if sol and ont and sol[0] not in ont and ont[0] not in sol:
+    if not nombres_relacionados(_campo_sol(t, r"NOMBRE CLIENTE:[ \t]*(.*)"), nombre_acs):
         return ACS_NOMBRE_DIFERENTE
     return ""
 

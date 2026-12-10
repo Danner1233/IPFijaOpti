@@ -134,6 +134,38 @@ class PruebasFiltroScript(unittest.TestCase):
         self.assertEqual(self.no(sol("JOSE"), "DANNER ARIAS", "12345678"), self.s["ACS_NOMBRE_DIFERENTE"])
         self.assertEqual(self.no(sol("Jose Perez"), "DANNER ARIAS", "12345678"), self.s["ACS_NOMBRE_DIFERENTE"])
 
+    def test_nombre_flexible_si_esta_relacionado(self):
+        ok = self.s["nombres_relacionados"]
+        acs = "INSTITUTON EUROCIENCIAS"
+        for tecnico in ("INSTITUTONEUROCIENCIASDE", "institutoneurocienciasde", "INSTITUTO NEUROCIENCIAS",
+                        "instituto neurociencias", "Instituto de Neurociencias", "INSTITUTO DE NEUROCIENCIAS",
+                        "INSTITUTO NEUROCIENCIAS DE COLOMBIA", "INSTITUTO NEUROCIENCIAS SAS",
+                        "Instituto Neurociencias S.A.S.", "INSTITUTO NEUROCIÉNCIAS", "instituto neurociéncias",
+                        "INSTITUTO NEURO CIENCIAS", "INST NEUROCIENCIAS", "NEUROCIENCIAS", "neurociencias",
+                        "INSTITUTO NEUROCIENCIA", "INSTITUTO NEUROSIENCIAS", "INSTITUTO NEUROCIENCAS",
+                        "INSTITUTO NEUROCIENCIASS", "INSTITTUTO NEUROCIENCIAS", "INSTITUTONEUROCIEN", "INSTITUTO",
+                        "NEUROCIENCIAS INSTITUTO", "INSTITUTO-NEUROCIENCIAS", "I.N. INSTITUTO NEUROCIENCIAS",
+                        "  instituto   neurociencias  ", "INSTITUTO NEUROCIENCIAS LTDA", ""):
+            self.assertTrue(ok(tecnico, acs), tecnico)
+            self.assertTrue(ok(acs, tecnico), "al reves: " + tecnico)
+        self.assertEqual(self.no(sol("INSTITUTONEUROCIENCIASDE"), acs, "12345678"), "")
+        self.assertEqual(self.no(sol("institutoneurocienciasde"), "instituton eurociencias", "12345678"), "")
+        for tecnico, en_acs in (("DANNER ARIAS", "ARIAS DANNER"), ("DANER ARIAS", "DANNER ARIAS"),
+                                ("danner", "DANNER ARIAS MUNIVE"), ("DANNER ARIAS MUNIVE", "danner a"),
+                                ("MARIA JOSE GOMEZ", "MARIA JOSÉ GÓMEZ"), ("Ñoño Peña", "NONO PENA"),
+                                ("CLINICA DEL SUR S.A.S", "CLINICA SUR"), ("FERRETERIA EL TORNILLO", "FERRETERIA"),
+                                ("INC", "INSTITUTO NEUROCIENCIAS COLOMBIA"), ("inc", "Instituto de Neurociencias Colombia")):
+            self.assertTrue(ok(tecnico, en_acs), (tecnico, en_acs))
+
+    def test_sin_nada_en_comun_no_pasa(self):
+        ok = self.s["nombres_relacionados"]
+        for tecnico, en_acs in (("JOSE PEREZ", "INSTITUTON EUROCIENCIAS"), ("CLINICA DEL SUR", "INSTITUTON EUROCIENCIAS"),
+                                ("JOSE", "DANNER ARIAS"), ("Jose Perez", "DANNER ARIAS"),
+                                ("PANADERIA LA ESPIGA", "INSTITUTON EUROCIENCIAS")):
+            self.assertFalse(ok(tecnico, en_acs), (tecnico, en_acs))
+        self.assertEqual(self.no(sol("JOSE PEREZ"), "INSTITUTON EUROCIENCIAS", "12345678"),
+                         self.s["ACS_NOMBRE_DIFERENTE"])
+
     def test_rr_igual(self):
         self.assertEqual(self.no(sol(rr="12345678"), "DANNER", "12345679"), self.s["ACS_RR_DIFERENTE"])
         self.assertEqual(self.no(sol(rr="12345678"), "DANNER", "12345678.0"), "")
