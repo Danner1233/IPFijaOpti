@@ -48,8 +48,24 @@ def abrir(ver=True):
     from navegador import abrir_navegador
     d = abrir_navegador(PERFIL, "1300,850", log=lambda m: print(m, flush=True), proceso="sp")
     d.set_script_timeout(60)
+    sin_service_worker(d)
     d.get(VISTA)
     return d
+
+
+def sin_service_worker(driver):
+    """SharePoint deja en el perfil un service worker (intermediario de la pagina). Si se dana, la pagina queda en
+    blanco y toda lectura da «Failed to fetch» aunque haya red y sesion. El lector no lo necesita: se borra (sin
+    tocar las cookies: la sesion sigue) y se salta. Nunca lanza error. True si se pudo."""
+    try:
+        driver.execute_cdp_cmd("Storage.clearDataForOrigin", {
+            "origin": "https://claromovilco.sharepoint.com", "storageTypes": "service_workers,cache_storage"})
+        driver.execute_cdp_cmd("Network.enable", {})
+        driver.execute_cdp_cmd("Network.setBypassServiceWorker", {"bypass": True})
+        return True
+    except Exception as e:
+        _LOG.warning("no se pudo saltar el service worker de SharePoint: %s", str(e).splitlines()[:1])
+        return False
 
 
 BASE_ITEMS = RUTA_SITIO + "/_api/web/GetList('" + RUTA_SITIO + "/Lists/A Seguimiento Compromiso')/items"
@@ -504,6 +520,8 @@ def main():
                     continue
                 print(time.strftime("%H:%M:%S"), "error:", e)
                 _LOG.exception("error en el ciclo del lector")
+                if "failed to fetch" in str(e).lower():
+                    sin_service_worker(d)             # pagina en blanco: lo de abajo la recarga ya sin el
                 recargada = 0                         # tras un error se recarga ya (p. ej. la sesion vencio)
             if a.una:
                 break
