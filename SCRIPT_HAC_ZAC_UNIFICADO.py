@@ -332,6 +332,25 @@ RES = {}    # datos para la plantilla de resultados
 CAPA3_INICIAL = "A9KTRIARA2"
 
 
+ESPERA_ECO_S = 10          # segundos sin respuesta antes de revisar si el ssh se perdio
+
+
+def en_jump_host():
+    """True si el cursor esta en el prompt del jump host y no hay nada escrito despues."""
+    base = (JUMP_PROMPT[0] or "").strip()
+    return bool(base) and _linea_actual().strip() == base
+
+
+def ultimas_lineas(n=4):
+    """Las ultimas lineas con texto de la pantalla (para decir en que punto quedo). Nunca lanza error."""
+    try:
+        fila = crt.Screen.CurrentRow
+        lineas = [crt.Screen.Get(f, 1, f, crt.Screen.Columns).strip() for f in range(max(1, fila - 12), fila + 1)]
+        return "\n".join([l for l in lineas if l][-n:]).encode("ascii", "replace").decode("ascii")
+    except Exception:
+        return ""
+
+
 def ssh_login(destino, prompts_ok, timeout=30, comando=None):
     """
     Hace SSH a 'destino' y maneja de forma robusta todo lo que puede
@@ -370,24 +389,39 @@ def ssh_login(destino, prompts_ok, timeout=30, comando=None):
                         "Ajustes > SecureCRT (se guardan cifrados en su PC).")
 
     crt.Sleep(800)
-    crt.Screen.Send((comando or "ssh {}@{}".format(USUARIO, destino)) + "\r")
+    linea_ssh = (comando or "ssh {}@{}".format(USUARIO, destino)) + "\r"
+    crt.Screen.Send(linea_ssh)
 
     esperados = ["(yes/no", "assword:"] + errores + list(prompts_ok)
     n_fijos = 2 + len(errores)
     clave_enviada = False
+    reenviado = False
 
     for _ in range(10):
-        idx = crt.Screen.WaitForStrings(esperados, timeout)
+        if clave_enviada or reenviado:
+            idx = crt.Screen.WaitForStrings(esperados, timeout)
+        else:
+            # Si en unos segundos no contesta y la pantalla sigue en el prompt del jump host SIN nada escrito,
+            # el comando se perdio (el equipo anterior aun se estaba cerrando): se escribe otra vez, una sola.
+            idx = crt.Screen.WaitForStrings(esperados, ESPERA_ECO_S)
+            if idx == 0 and en_jump_host():
+                reenviado = True
+                UI.log("El ssh a {} no quedo escrito: se envia otra vez.".format(destino), "warn")
+                crt.Screen.Send(linea_ssh)
+                continue
+            if idx == 0:
+                idx = crt.Screen.WaitForStrings(esperados, timeout)
 
         if idx == 0:
+            visto = ultimas_lineas()
             # Cancelar el ssh colgado para dejar limpio el jump host
             crt.Screen.Send("\x03")
             crt.Sleep(800)
             raise LoginError(
-                "Timeout esperando respuesta al hacer SSH a {}.\n\n"
-                "Revise en la pantalla en que punto quedo "
-                "(huella, password, banner, cambio de clave, etc.)."
-                .format(destino),
+                "Timeout esperando respuesta al hacer SSH a {} ({}).\n\n"
+                "Lo ultimo en la pantalla:\n{}"
+                .format(destino, "la clave ya se envio y no salio el prompt" if clave_enviada
+                        else "no llego a pedir la clave", visto or "(nada)"),
                 de_red=True
             )
 
@@ -547,10 +581,16 @@ def pedir_capa3_manual(error):
 
 
 def salir_a9k():
-    """Sale del A9K inicial y vuelve al bastion/jump host."""
+    """Sale del A9K inicial y vuelve al bastion/jump host. ESPERA a que cierre de verdad: lo que se escriba
+    antes se lo traga el A9K y el ssh al Capa 3 se pierde (se quedaba en el prompt del jump host)."""
     crt.Sleep(500)
     crt.Screen.Send("exit\r")
-    crt.Sleep(1500)
+    crt.Screen.WaitForStrings(["closed"], 20)      # "Connection to a9ktriara2 closed."
+    for _ in range(10):
+        if en_jump_host():
+            break
+        crt.Sleep(500)
+    crt.Sleep(500)
 
 
 def login_capa3(ip_capa3):
