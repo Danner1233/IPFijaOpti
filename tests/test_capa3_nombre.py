@@ -1,7 +1,12 @@
 # -*- coding: utf-8 -*-
 """El Capa 3 a mano acepta la IP o el nombre del equipo, y se vuelve a pedir si no contesta."""
+import io
+import json
 import os
 import re
+import shutil
+import tempfile
+import time
 import unittest
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -17,7 +22,7 @@ def cargar(respuestas):
         def preguntar_texto(cls, msg, aviso=None):
             cls.avisos.append(aviso)
             return respuestas.pop(0)
-    ns = {"re": re, "UI": UI}
+    ns = {"re": re, "UI": UI, "ip_de_capa3": lambda n: None}
     exec(SRC[SRC.index("def ip_valida("):SRC.index("def cargar_historial(")], ns)
     exec(SRC[SRC.index("def equipo_valido("):SRC.index("def salir_a9k(")], ns)
     return ns
@@ -70,6 +75,48 @@ class Capa3Nombre(unittest.TestCase):
             self.entrar(True, ["MALO"], [])
         with self.assertRaisesRegex(Exception, "no contesta"):
             self.entrar(False, ["MALO"], ["OTRO"], de_red=False)
+
+
+class BaseCapa3(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.log = []
+
+        class UI:
+            log = staticmethod(lambda m, n="info": self.log.append(m))
+        ns = self.ns = {"re": re, "os": os, "io": io, "json": json, "time": time, "UI": UI, "HISTORIAL_CAPA2": ""}
+        exec(SRC[SRC.index("def ruta_historial("):SRC.index("def registrar_historial(")], ns)
+        exec(SRC[SRC.index("def equipo_valido("):SRC.index("def obtener_interfaz(")], ns)
+        ns["ruta_historial"] = lambda: os.path.join(self.dir, "historial_capa2.json")
+        self.ruta = os.path.join(self.dir, "historial_capa3.json")
+
+    def test_guarda_y_luego_el_nombre_da_la_ip(self):
+        self.ns["recordar_capa3"]("THBHDEMO", "192.0.2.1")
+        self.assertEqual(self.ns["ip_de_capa3"]("thbhdemo"), "192.0.2.1")
+        self.assertIsNone(self.ns["ip_de_capa3"]("OTRO"))
+        self.assertIsNone(self.ns["ip_de_capa3"]("192.0.2.1"))
+        self.ns["UI"].preguntar_texto = staticmethod(lambda m, a=None: "<thbhdemo>")
+        self.assertEqual(self.ns["pedir_capa3_manual"]("falla"), "192.0.2.1")
+        self.assertFalse(os.path.exists(os.path.join(self.dir, "historial_capa2.json")))
+
+    def test_cambia_la_ip_o_el_nombre(self):
+        g = self.ns["recordar_capa3"]
+        g("UNO", "192.0.2.1")
+        g("UNO", "192.0.2.2")
+        g("DOS", "192.0.2.2")
+        with open(self.ruta) as f:
+            self.assertEqual([(k, v["ip"]) for k, v in json.load(f).items()], [("DOS", "192.0.2.2")])
+
+    def test_no_guarda_basura_ni_pisa_una_base_danada(self):
+        for n, ip in (("", "192.0.2.1"), ("UNO DOS", "192.0.2.1"), ("UNO", "OTRONOMBRE"), (None, "192.0.2.1")):
+            self.ns["recordar_capa3"](n, ip)
+        self.assertFalse(os.path.exists(self.ruta))
+        with open(self.ruta, "w") as f:
+            f.write("{roto")
+        self.ns["recordar_capa3"]("UNO", "192.0.2.1")
+        with open(self.ruta) as f:
+            self.assertEqual(f.read(), "{roto")
 
 
 if __name__ == "__main__":

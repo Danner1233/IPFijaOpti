@@ -101,6 +101,7 @@ class SalidaA9K(unittest.TestCase):
             ns["login_capa3"]("192.0.2.1")
             self.assertEqual(p.linea, "<CAPA3-DEMO>")
             self.assertEqual(self.ssh(p), ["ssh u@192.0.2.1\r"])
+            self.assertEqual(p.enviado[:2], ["exit\r", "\r"])            # dos Enter
 
     def test_si_se_pierde_se_escribe_otra_vez(self):
         p = Pantalla(en_a9k=False, pierde=1)

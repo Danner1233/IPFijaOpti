@@ -4,6 +4,7 @@ __pycache__/
 hac_zac.log*
 # Datos de trabajo y credenciales: nunca al repositorio
 historial_capa2.json
+historial_capa3.json*
 credenciales.json
 ajustes.json
 cola.json

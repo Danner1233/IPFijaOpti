@@ -585,7 +585,10 @@ def pedir_capa3_manual(error):
             return None
         ip = ip.strip().strip("<>").strip()          # por si pegan el prompt completo: <THBHPATIOBONITO>
         if equipo_valido(ip):
-            return ip
+            guardada = ip_de_capa3(ip)
+            if guardada:
+                UI.log("Capa 3 {}: se usa la IP guardada {}".format(ip, guardada))
+            return guardada or ip
         aviso = "Escriba la IP o el nombre del Capa 3, sin espacios (letras, numeros, punto, guion o guion bajo)."
 
 
@@ -594,6 +597,8 @@ def salir_a9k():
     antes se lo traga el A9K y el ssh al Capa 3 se pierde (se quedaba en el prompt del jump host)."""
     crt.Sleep(500)
     crt.Screen.Send("exit\r")
+    crt.Sleep(30)
+    crt.Screen.Send("\r")                           # segundo Enter: sin el, el A9K a veces no termina de cerrar
     crt.Screen.WaitForStrings(["closed"], 20)      # "Connection to a9ktriara2 closed."
     for _ in range(10):
         if en_jump_host():
@@ -606,8 +611,40 @@ def login_capa3(ip_capa3):
     """Hace SSH al Capa 3 real descubierto mediante BGP."""
     # Prompt Huawei: <NOMBRE_EQUIPO>
     ssh_login(ip_capa3, ["<"])
-    crt.Screen.ReadString(">", 10)
+    nombre = crt.Screen.ReadString(">", 10)
     crt.Sleep(1000)
+    recordar_capa3(nombre, ip_capa3)
+
+
+def ruta_capa3():
+    """Base de Capa 3 (nombre e IP), al lado de la de Capa 2."""
+    return os.path.join(os.path.dirname(ruta_historial()), "historial_capa3.json")
+
+
+def ip_de_capa3(nombre):
+    """IP guardada para ese nombre de Capa 3, o None (tambien si ya es una IP)."""
+    if ip_valida(nombre):
+        return None
+    return buscar_ip_historial(cargar_historial(ruta_capa3(), "Capa 3")[0], nombre)
+
+
+def recordar_capa3(nombre, ip):
+    """Guarda el nombre (el del prompt <NOMBRE>) con la IP por la que se entro. Nunca detiene el proceso."""
+    try:
+        nombre = normalizar_nombre(str(nombre or "").split("<")[-1])
+        if not ip_valida(ip) or ip_valida(nombre) or not equipo_valido(nombre):
+            return
+        datos, puede_guardar = cargar_historial(ruta_capa3(), "Capa 3")
+        if not puede_guardar or buscar_ip_historial(datos, nombre) == ip:
+            return
+        for k in [k for k in datos if isinstance(datos[k], dict) and datos[k].get("ip") == ip]:
+            del datos[k]                              # al equipo le cambiaron el nombre
+        datos[clave_existente(datos, nombre)] = {
+            "nombre": nombre, "ip": ip, "guardado": time.strftime("%Y-%m-%dT%H:%M:%S")}
+        if guardar_historial(datos, ruta_capa3(), "Capa 3"):
+            UI.log("Capa 3 guardado: {} = {}".format(nombre, ip))
+    except Exception as e:
+        UI.log("No se pudo guardar el Capa 3: {}".format(e), "warn")
 
 
 def obtener_interfaz(salida_ruta):
@@ -918,14 +955,14 @@ def ip_valida(ip):
     return all(int(o) <= 255 for o in ip.split("."))
 
 
-def cargar_historial():
+def cargar_historial(ruta=None, base="Capa 2"):
     """
-    Carga la base de Capa 2. Devuelve (datos, puede_guardar).
+    Carga la base de Capa 2 (o la de Capa 3). Devuelve (datos, puede_guardar).
 
     Si el archivo existe pero no se puede leer, puede_guardar=False
     para NUNCA sobreescribir una base que no se pudo interpretar.
     """
-    ruta = ruta_historial()
+    ruta = ruta or ruta_historial()
 
     if not os.path.exists(ruta):
         return {}, True
@@ -941,16 +978,16 @@ def cargar_historial():
 
     except Exception as e:
         UI.log(
-            "No se pudo leer la base de Capa 2 ({}): {}. Se pedira la IP "
-            "manual y NO se guardaran cambios en la base.".format(ruta, e),
+            "No se pudo leer la base de {} ({}): {}. Se pedira la IP "
+            "manual y NO se guardaran cambios en la base.".format(base, ruta, e),
             "warn"
         )
         return {}, False
 
 
-def guardar_historial(datos):
+def guardar_historial(datos, ruta=None, base="Capa 2"):
     """Guarda la base de forma segura (temporal + backup + reemplazo)."""
-    ruta = ruta_historial()
+    ruta = ruta or ruta_historial()
     tmp = ruta + ".tmp"
 
     try:
@@ -980,8 +1017,8 @@ def guardar_historial(datos):
 
     except Exception as e:
         UI.log(
-            "No se pudo guardar la base de Capa 2 ({}): {}. "
-            "El proceso continua.".format(ruta, e),
+            "No se pudo guardar la base de {} ({}): {}. "
+            "El proceso continua.".format(base, ruta, e),
             "warn"
         )
         return False
