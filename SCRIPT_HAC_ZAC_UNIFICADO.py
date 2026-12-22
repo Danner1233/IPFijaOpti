@@ -597,7 +597,7 @@ def salir_a9k():
     antes se lo traga el A9K y el ssh al Capa 3 se pierde (se quedaba en el prompt del jump host)."""
     crt.Sleep(500)
     crt.Screen.Send("exit\r")
-    crt.Sleep(30)
+    crt.Sleep(1000)
     crt.Screen.Send("\r")                           # segundo Enter: sin el, el A9K a veces no termina de cerrar
     crt.Screen.WaitForStrings(["closed"], 20)      # "Connection to a9ktriara2 closed."
     for _ in range(10):
