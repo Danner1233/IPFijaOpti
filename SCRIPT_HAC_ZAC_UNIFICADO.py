@@ -564,20 +564,29 @@ def descubrir_capa3(ont_ip):
     return ip_capa3
 
 
+def equipo_valido(texto):
+    """IP o nombre de un equipo. Va en un comando del jump host: solo letras, numeros, punto, guion y guion bajo."""
+    texto = texto or ""
+    if re.match(r"^[\d.]+$", texto):
+        return ip_valida(texto)                       # solo numeros y puntos: tiene que ser una IP buena
+    return bool(re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]{1,62}\Z", texto))
+
+
 def pedir_capa3_manual(error):
-    """El A9K no respondio: el PEM puede escribir la IP del Capa 3 y el proceso sigue. None si cancela."""
-    msg = ("No se pudo entrar al A9K o sacar el Capa 3 (paso 2):\n\n{}\n\n"
-           "Si conoce la IP del Capa 3, escribala y el proceso sigue. Cancelar detiene el proceso.\n"
+    """El A9K no respondio: el PEM puede escribir la IP o el NOMBRE del Capa 3 (ej. THBHPATIOBONITO) y el
+    proceso sigue. None si cancela."""
+    msg = ("No se pudo entrar al A9K o al Capa 3:\n\n{}\n\n"
+           "Si conoce el Capa 3, escriba su IP o su nombre (ejemplo: THBHPATIOBONITO) y el proceso sigue. Cancelar detiene el proceso.\n"
            "(En Ajustes puede cambiar el inicio de sesion al A9K: largo o normal.)").format(str(error)[:500])
     aviso = None
     while True:
         ip = UI.preguntar_texto(msg, aviso)
         if ip is None:
             return None
-        ip = ip.strip()
-        if ip_valida(ip):
+        ip = ip.strip().strip("<>").strip()          # por si pegan el prompt completo: <THBHPATIOBONITO>
+        if equipo_valido(ip):
             return ip
-        aviso = "IP no valida: {}".format(ip)
+        aviso = "Escriba la IP o el nombre del Capa 3, sin espacios (letras, numeros, punto, guion o guion bajo)."
 
 
 def salir_a9k():
@@ -1963,7 +1972,20 @@ def main_proceso():
     # 5. INGRESAR AL CAPA 3 REAL
     # ========================================================
 
-    login_capa3(ip_capa3)
+    while True:
+        try:
+            login_capa3(ip_capa3)
+            break
+        except LoginError as e:
+            # escrito a mano y no contesta o no existe (nombre mal escrito): se pide otra vez
+            if a9k_ok or not e.de_red:
+                raise
+            err = e
+        volver_al_jump_host()
+        ip_capa3 = pedir_capa3_manual(err)
+        if not ip_capa3:
+            raise err
+        RES["capa3"] = ip_capa3
 
     # ========================================================
     # 6. PROCESO ORIGINAL DEL CAPA 3
